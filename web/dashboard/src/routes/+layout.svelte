@@ -1,0 +1,2 @@
+<script lang="ts">import '../app.css'; let { children } = $props();</script>
+<div class="app-shell"><aside class="sidebar"><a class="brand" href="/" aria-label="Spudshell home"><span class="brand-mark">S</span><span>Spudshell</span></a><nav aria-label="Primary navigation"><a href="/" class="active">Overview</a><a href="/devices">Devices</a><a href="/settings">Settings</a></nav><div class="sidebar-foot">Foundation milestone<br /><span>Development scaffold</span></div></aside><main class="content">{@render children()}</main></div>
