@@ -1,6 +1,15 @@
 # Spudshell
 
-Spudshell is a small monorepo foundation for a Go API, local agent, Go CLI, and SvelteKit dashboard. This milestone establishes configuration, health checks, PostgreSQL connectivity, migrations, and local development. It intentionally does not implement authentication, enrollment, networking, remote commands, or production deployment.
+Spudshell is a Linux peer-networking MVP for one owner and a small enrolled
+fleet. It provides durable device/owner identity, signed membership,
+single-use invitations, a minimal coordination service, stable private names
+and addresses, a CLI, and a networking status view. Management telemetry,
+remote actions, Docker monitoring, and multi-user features remain outside this
+scope.
+
+The networking workflow and deployment notes are in
+[docs/networking-runbook.md](docs/networking-runbook.md), with protocol choices
+in [docs/architecture.md](docs/architecture.md).
 
 ## First run
 
@@ -92,6 +101,21 @@ Go binaries are emitted under `bin/`.
 
 If ports 8080, 5173, or 5432 are occupied, change the corresponding values in `.env` or the process environment. If Docker is unavailable, use `DATABASE_ENABLED=false` for the API/dashboard flow. If a database startup check fails, verify PostgreSQL health and that `DATABASE_URL` matches `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_PORT`.
 
-## Next milestone
+## Networking commands
 
-The next milestone is persistent device identity and authenticated enrollment.
+```text
+spudshell network init --name spud --device-name fedora --control https://control.example
+spudshell invite create --expires 10m
+spudshell join --device-name debian --control https://control.example
+spudshell status
+spudshell peers
+spudshell device rename debian debian-lab
+spudshell device revoke <device-id>
+spudshell doctor
+```
+
+`cmd/control` is the separately runnable coordination service. Use a TLS
+reverse proxy in front of it; it stores signed membership and single-use nonce
+state, never device private keys or plaintext tunnel traffic. The release
+installer is `scripts/install-release.sh`; `scripts/setup.sh` remains the
+developer-only setup script.
