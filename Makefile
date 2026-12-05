@@ -30,7 +30,7 @@ dev-agent:
 	@eval "$$($(ENV_SCRIPT))" && go run ./cmd/agent
 
 dev-control:
-	@go run ./cmd/control
+	@eval "$$($(ENV_SCRIPT))" && go run ./cmd/control
 
 db-up:
 	@docker compose up -d postgres

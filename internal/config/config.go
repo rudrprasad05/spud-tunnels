@@ -15,23 +15,25 @@ import (
 )
 
 type Config struct {
-	AppEnv           string
-	LogLevel         string
-	APIHost          string
-	APIPort          int
-	DatabaseEnabled  bool
-	DatabaseURL      string
-	DatabaseTimeout  time.Duration
-	DatabaseMaxConns int32
-	DatabaseMinConns int32
-	PostgresDB       string
-	PostgresUser     string
-	PostgresPassword string
-	PostgresPort     int
-	DashboardPort    int
-	DashboardProxy   string
-	AgentName        string
-	EnvFilePath      string
+	AppEnv                  string
+	LogLevel                string
+	APIHost                 string
+	APIPort                 int
+	DatabaseEnabled         bool
+	DatabaseURL             string
+	DatabaseTimeout         time.Duration
+	DatabaseMaxConns        int32
+	DatabaseMinConns        int32
+	TelemetrySampleInterval time.Duration
+	TelemetryRetentionDays  int
+	PostgresDB              string
+	PostgresUser            string
+	PostgresPassword        string
+	PostgresPort            int
+	DashboardPort           int
+	DashboardProxy          string
+	AgentName               string
+	EnvFilePath             string
 }
 
 func Load() (*Config, error) {
@@ -72,7 +74,7 @@ func LoadFromEnvFile(path string) (*Config, error) {
 }
 
 func defaults() *Config {
-	return &Config{AppEnv: "development", LogLevel: "info", APIHost: "127.0.0.1", APIPort: 8080, DatabaseEnabled: true, DatabaseTimeout: 5 * time.Second, DatabaseMaxConns: 10, PostgresDB: "spudshell", PostgresUser: "spudshell", PostgresPassword: "spudshell_dev_only", PostgresPort: 5432, DashboardPort: 5173, DashboardProxy: "http://127.0.0.1:8080"}
+	return &Config{AppEnv: "development", LogLevel: "info", APIHost: "127.0.0.1", APIPort: 8080, DatabaseEnabled: true, DatabaseTimeout: 5 * time.Second, DatabaseMaxConns: 10, TelemetrySampleInterval: 30 * time.Second, TelemetryRetentionDays: 30, PostgresDB: "spudshell", PostgresUser: "spudshell", PostgresPassword: "spudshell_dev_only", PostgresPort: 5432, DashboardPort: 5173, DashboardProxy: "http://127.0.0.1:8080"}
 }
 
 func apply(c *Config, get func(string) (string, bool)) error {
@@ -149,6 +151,16 @@ func apply(c *Config, get func(string) (string, bool)) error {
 	if err := parseDuration("DATABASE_CONNECT_TIMEOUT", &c.DatabaseTimeout); err != nil {
 		return err
 	}
+	if err := parseDuration("TELEMETRY_SAMPLE_INTERVAL", &c.TelemetrySampleInterval); err != nil {
+		return err
+	}
+	if value, ok := get("TELEMETRY_RETENTION_DAYS"); ok {
+		parsed, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil || parsed < 1 || parsed > 3650 {
+			return errors.New("invalid TELEMETRY_RETENTION_DAYS: must be between 1 and 3650")
+		}
+		c.TelemetryRetentionDays = parsed
+	}
 	if err := parseConns("DATABASE_MAX_CONNS", &c.DatabaseMaxConns); err != nil {
 		return err
 	}
@@ -182,6 +194,12 @@ func validate(c *Config) error {
 	}
 	if c.DatabaseTimeout <= 0 {
 		return errors.New("invalid DATABASE_CONNECT_TIMEOUT: must be positive")
+	}
+	if c.TelemetrySampleInterval <= 0 {
+		return errors.New("invalid TELEMETRY_SAMPLE_INTERVAL: must be positive")
+	}
+	if c.TelemetryRetentionDays < 1 {
+		return errors.New("invalid TELEMETRY_RETENTION_DAYS: must be positive")
 	}
 	if c.DatabaseEnabled {
 		if c.DatabaseURL == "" {

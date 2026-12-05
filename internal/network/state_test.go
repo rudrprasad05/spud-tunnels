@@ -91,3 +91,34 @@ func TestStableAddressAndNames(t *testing.T) {
 		t.Fatal("invalid name accepted")
 	}
 }
+
+func TestAddressStaysInsideCGNATRange(t *testing.T) {
+	for _, id := range []string{"one", "two", "three", "dev-de2da133e7e9bab5be01b73377e2e540"} {
+		if err := validateOverlayIP(AddressFor(id)); err != nil {
+			t.Fatalf("AddressFor(%q): %v", id, err)
+		}
+	}
+}
+
+func TestHeartbeatAuthentication(t *testing.T) {
+	id, err := NewIdentity("fedora", "spud", "https://control.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, err := TunnelPublicKey(id.TunnelKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	heartbeat, err := NewHeartbeat(id, public, 51820, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyHeartbeat(heartbeat, id.Membership.Devices[0], now); err != nil {
+		t.Fatal(err)
+	}
+	heartbeat.ListenPort++
+	if err := VerifyHeartbeat(heartbeat, id.Membership.Devices[0], now); err == nil {
+		t.Fatal("tampered heartbeat verified")
+	}
+}

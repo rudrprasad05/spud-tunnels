@@ -11,6 +11,10 @@ The networking workflow and deployment notes are in
 [docs/networking-runbook.md](docs/networking-runbook.md), with protocol choices
 in [docs/architecture.md](docs/architecture.md).
 
+The device management portal is documented in
+[docs/management-runbook.md](docs/management-runbook.md). It is intentionally
+separate from the networking data plane.
+
 ## First run
 
 ```bash

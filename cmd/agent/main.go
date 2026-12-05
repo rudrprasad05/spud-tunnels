@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -20,5 +21,8 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	agent.Run(ctx, logger, name, version, "production")
+	if err := agent.Run(ctx, logger, name, version, "production"); err != nil {
+		fmt.Fprintln(os.Stderr, "agent error:", err)
+		os.Exit(1)
+	}
 }

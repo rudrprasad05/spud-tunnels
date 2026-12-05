@@ -11,7 +11,11 @@ import (
 
 type Pinger interface{ Ping(context.Context) error }
 
-type Client struct{ Pool *pgxpool.Pool }
+type Client struct {
+	Pool                    *pgxpool.Pool
+	TelemetrySampleInterval time.Duration
+	TelemetryRetentionDays  int
+}
 
 func Open(ctx context.Context, cfg *config.Config) (*Client, error) {
 	if !cfg.DatabaseEnabled {
@@ -37,7 +41,7 @@ func Open(ctx context.Context, cfg *config.Config) (*Client, error) {
 		pool.Close()
 		return nil, errors.New("PostgreSQL is unavailable")
 	}
-	return &Client{Pool: pool}, nil
+	return &Client{Pool: pool, TelemetrySampleInterval: cfg.TelemetrySampleInterval, TelemetryRetentionDays: cfg.TelemetryRetentionDays}, nil
 }
 
 func (c *Client) Ping(ctx context.Context) error {

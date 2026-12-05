@@ -18,10 +18,11 @@ import (
 
 type BuildInfo struct{ Version, Commit, BuildTime string }
 type Server struct {
-	cfg    *config.Config
-	logger *slog.Logger
-	db     database.Pinger
-	http   *http.Server
+	cfg       *config.Config
+	logger    *slog.Logger
+	db        database.Pinger
+	telemetry database.TelemetryStore
+	http      *http.Server
 }
 
 func New(cfg *config.Config, logger *slog.Logger, db database.Pinger, info BuildInfo) *Server {
@@ -29,12 +30,16 @@ func New(cfg *config.Config, logger *slog.Logger, db database.Pinger, info Build
 		logger = slog.Default()
 	}
 	s := &Server{cfg: cfg, logger: logger, db: db}
+	if store, ok := db.(database.TelemetryStore); ok {
+		s.telemetry = store
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", s.handleLive)
 	mux.HandleFunc("GET /health/ready", s.handleReady)
 	mux.HandleFunc("GET /api/v1/system/info", func(w http.ResponseWriter, r *http.Request) { s.handleSystemInfo(w, r, info) })
 	mux.HandleFunc("GET /api/v1/network/status", s.handleNetworkStatus)
 	mux.HandleFunc("GET /api/v1/network/peers", s.handleNetworkPeers)
+	s.registerManagementRoutes(mux)
 	s.http = &http.Server{Addr: fmt.Sprintf("%s:%d", cfg.APIHost, cfg.APIPort), Handler: s.middleware(mux), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}
 	return s
 }
@@ -45,7 +50,21 @@ func (s *Server) handleNetworkStatus(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "network identity unavailable"})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"network": id.Membership.NetworkName, "device": id.DeviceName, "device_id": id.DeviceID, "overlay": network.AddressFor(id.DeviceID), "control": id.ControlURL, "revision": id.Membership.Revision})
+	state, path, interfaceName, agentError := "agent_offline", "none", "", ""
+	if runtime, runtimeErr := network.LoadRuntime(network.StateDir()); runtimeErr == nil {
+		state, path, interfaceName, agentError = runtime.Local.State, runtime.Local.Path, runtime.Interface, runtime.Local.Error
+		if staleRuntime(runtime.UpdatedAt) && state == "connected" {
+			state = "stale"
+		}
+	}
+	overlay := "unknown"
+	for _, device := range id.Membership.Devices {
+		if device.ID == id.DeviceID {
+			overlay = device.OverlayIP
+			break
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"network": id.Membership.NetworkName, "device": id.DeviceName, "device_id": id.DeviceID, "overlay": overlay, "control": id.ControlURL, "revision": id.Membership.Revision, "state": state, "path": path, "interface": interfaceName, "agent_error": agentError})
 }
 func (s *Server) handleNetworkPeers(w http.ResponseWriter, _ *http.Request) {
 	id, err := network.Load(network.StateDir())
@@ -57,15 +76,33 @@ func (s *Server) handleNetworkPeers(w http.ResponseWriter, _ *http.Request) {
 		ID, Name, Overlay, State, Path string
 		Revoked                        bool
 	}
+	runtime, _ := network.LoadRuntime(network.StateDir())
 	peers := make([]peer, 0, len(id.Membership.Devices))
 	for _, d := range id.Membership.Devices {
-		state := "unknown"
-		if d.Revoked {
-			state = "revoked"
+		state, path := "agent_offline", "none"
+		if runtime != nil {
+			if d.ID == id.DeviceID {
+				state, path = runtime.Local.State, runtime.Local.Path
+			} else if value, ok := runtime.Peers[d.ID]; ok {
+				state, path = value.State, value.Path
+			} else {
+				state, path = "waiting_for_endpoint", "unknown"
+			}
+			if staleRuntime(runtime.UpdatedAt) && state == "connected" {
+				state = "stale"
+			}
 		}
-		peers = append(peers, peer{d.ID, d.Name, d.OverlayIP, state, "unknown", d.Revoked})
+		if d.Revoked {
+			state, path = "revoked", "none"
+		}
+		peers = append(peers, peer{d.ID, d.Name, d.OverlayIP, state, path, d.Revoked})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"peers": peers, "cached_revision": id.Membership.Revision})
+}
+
+func staleRuntime(value string) bool {
+	updated, err := time.Parse(time.RFC3339Nano, value)
+	return err != nil || time.Since(updated) > 45*time.Second
 }
 
 func (s *Server) Run(ctx context.Context) error {

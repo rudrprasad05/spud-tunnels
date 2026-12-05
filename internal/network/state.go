@@ -21,7 +21,10 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
+
+	"golang.org/x/crypto/curve25519"
 )
 
 const StateVersion = 1
@@ -29,14 +32,15 @@ const StateVersion = 1
 var namePattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 
 type Device struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	PublicKey  string `json:"public_key"`
-	OverlayIP  string `json:"overlay_ip"`
-	Endpoint   string `json:"endpoint,omitempty"`
-	Revoked    bool   `json:"revoked"`
-	LastSeen   string `json:"last_seen,omitempty"`
-	Enrollment string `json:"enrollment,omitempty"`
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	PublicKey       string `json:"public_key"`
+	TunnelPublicKey string `json:"tunnel_public_key,omitempty"`
+	OverlayIP       string `json:"overlay_ip"`
+	Endpoint        string `json:"endpoint,omitempty"`
+	Revoked         bool   `json:"revoked"`
+	LastSeen        string `json:"last_seen,omitempty"`
+	Enrollment      string `json:"enrollment,omitempty"`
 }
 
 type Membership struct {
@@ -57,6 +61,7 @@ type Identity struct {
 	OwnerKey   string     `json:"owner_key"`
 	OwnerSeed  string     `json:"owner_seed,omitempty"`
 	DeviceKey  string     `json:"device_key"`
+	TunnelKey  string     `json:"tunnel_key,omitempty"`
 	ControlURL string     `json:"control_url"`
 	Membership Membership `json:"membership"`
 }
@@ -107,12 +112,16 @@ func NewIdentity(name, networkName, controlURL string) (*Identity, error) {
 	}
 	nid := randomID("net-")
 	did := randomID("dev-")
+	tunnelPrivate, tunnelPublic, err := GenerateTunnelKey()
+	if err != nil {
+		return nil, err
+	}
 	m := Membership{Version: StateVersion, NetworkID: nid, NetworkName: networkName, OwnerKey: b64(ownerPub), Revision: 1}
-	m.Devices = []Device{{ID: did, Name: name, PublicKey: b64(devicePub), OverlayIP: AddressFor(did)}}
+	m.Devices = []Device{{ID: did, Name: name, PublicKey: b64(devicePub), TunnelPublicKey: tunnelPublic, OverlayIP: AddressFor(did)}}
 	if err := SignMembership(&m, ownerPriv); err != nil {
 		return nil, err
 	}
-	return &Identity{Version: StateVersion, DeviceID: did, DeviceName: name, NetworkID: nid, OwnerKey: b64(ownerPub), OwnerSeed: b64(ownerPriv), DeviceKey: b64(devicePriv), ControlURL: strings.TrimRight(controlURL, "/"), Membership: m}, nil
+	return &Identity{Version: StateVersion, DeviceID: did, DeviceName: name, NetworkID: nid, OwnerKey: b64(ownerPub), OwnerSeed: b64(ownerPriv), DeviceKey: b64(devicePriv), TunnelKey: tunnelPrivate, ControlURL: strings.TrimRight(controlURL, "/"), Membership: m}, nil
 }
 
 func Load(dir string) (*Identity, error) {
@@ -200,7 +209,9 @@ func ValidateName(name string) error {
 }
 func AddressFor(deviceID string) string {
 	h := sha256.Sum256([]byte(deviceID))
-	return fmt.Sprintf("100.%d.%d.%d", h[0], h[1], maxByte(h[2]))
+	// Stay inside RFC 6598 shared address space instead of claiming arbitrary
+	// public 100/8 addresses. Each device gets a stable host route.
+	return fmt.Sprintf("100.%d.%d.%d", 64+(h[0]%64), h[1], maxByte(h[2]))
 }
 func maxByte(b byte) byte {
 	if b == 0 || b == 255 {
@@ -309,6 +320,80 @@ func randomID(prefix string) string {
 	return prefix + hex.EncodeToString(b)
 }
 
+// GenerateTunnelKey returns a WireGuard-compatible base64 private/public key
+// pair. X25519 applies the required scalar clamping during public derivation.
+func GenerateTunnelKey() (string, string, error) {
+	private := make([]byte, curve25519.ScalarSize)
+	if _, err := rand.Read(private); err != nil {
+		return "", "", err
+	}
+	public, err := curve25519.X25519(private, curve25519.Basepoint)
+	if err != nil {
+		return "", "", err
+	}
+	return base64.StdEncoding.EncodeToString(private), base64.StdEncoding.EncodeToString(public), nil
+}
+
+// EnsureTunnelKey upgrades identities created before tunnel keys were added.
+// The caller must persist the returned identity before configuring an interface.
+func EnsureTunnelKey(id *Identity) (bool, error) {
+	if id == nil {
+		return false, errors.New("identity is required")
+	}
+	if id.TunnelKey != "" {
+		for _, d := range id.Membership.Devices {
+			if d.ID == id.DeviceID && d.TunnelPublicKey != "" {
+				return false, nil
+			}
+		}
+	}
+	private, public := id.TunnelKey, ""
+	var err error
+	if private == "" {
+		private, public, err = GenerateTunnelKey()
+	} else {
+		public, err = TunnelPublicKey(private)
+	}
+	if err != nil {
+		return false, err
+	}
+	id.TunnelKey = private
+	found := false
+	for i := range id.Membership.Devices {
+		if id.Membership.Devices[i].ID == id.DeviceID {
+			id.Membership.Devices[i].TunnelPublicKey = public
+			found = true
+			break
+		}
+	}
+	if !found {
+		return false, errors.New("local device is missing from membership")
+	}
+	if id.OwnerSeed != "" {
+		priv, err := privateKey(id.OwnerSeed)
+		if err != nil {
+			return false, err
+		}
+		id.Membership.Revision++
+		if err := SignMembership(&id.Membership, priv); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func TunnelPublicKey(private string) (string, error) {
+	raw, err := base64.StdEncoding.DecodeString(private)
+	if err != nil || len(raw) != curve25519.ScalarSize {
+		return "", errors.New("invalid WireGuard private key")
+	}
+	public, err := curve25519.X25519(raw, curve25519.Basepoint)
+	if err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(public), nil
+}
+
 func atomicJSON(path string, value any, mode os.FileMode) error {
 	mu.Lock()
 	defer mu.Unlock()
@@ -324,6 +409,14 @@ func atomicJSON(path string, value any, mode os.FileMode) error {
 	if err := tmp.Chmod(mode); err != nil {
 		tmp.Close()
 		return err
+	}
+	if existing, err := os.Stat(path); err == nil {
+		if stat, ok := existing.Sys().(*syscall.Stat_t); ok {
+			if err := tmp.Chown(int(stat.Uid), int(stat.Gid)); err != nil {
+				tmp.Close()
+				return err
+			}
+		}
 	}
 	enc := json.NewEncoder(tmp)
 	enc.SetIndent("", "  ")

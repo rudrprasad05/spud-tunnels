@@ -5,11 +5,17 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+ExecStartPre=+/usr/bin/chown -R spudshell:spudshell /var/lib/spudshell
 ExecStart=/usr/local/bin/spudshell-agent
 Restart=on-failure
 RestartSec=5s
 User=spudshell
 Group=spudshell
+StateDirectory=spudshell
+StateDirectoryMode=0700
+Environment=SPUDSHELL_STATE_DIR=/var/lib/spudshell
+Environment=SPUDSHELL_INTERFACE=spud0
+Environment=SPUDSHELL_WG_PORT=51820
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true

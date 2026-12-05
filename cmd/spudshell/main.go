@@ -136,10 +136,14 @@ func joinCommand(args []string) error {
 	if err != nil {
 		return err
 	}
+	tunnelPrivate, tunnelPublic, err := network.GenerateTunnelKey()
+	if err != nil {
+		return err
+	}
 	req := struct {
 		Invitation string         `json:"invitation"`
 		Device     network.Device `json:"device"`
-	}{token, network.Device{Name: *name, PublicKey: base64.RawURLEncoding.EncodeToString(pub), Enrollment: token}}
+	}{token, network.Device{Name: *name, PublicKey: base64.RawURLEncoding.EncodeToString(pub), TunnelPublicKey: tunnelPublic, Enrollment: token}}
 	var m network.Membership
 	if err := postJSON(*control+"/v1/enroll", req, &m); err != nil {
 		return err
@@ -147,7 +151,7 @@ func joinCommand(args []string) error {
 	if err := network.VerifyMembership(m); err != nil {
 		return err
 	}
-	id := &network.Identity{Version: network.StateVersion, DeviceName: *name, NetworkID: inv.NetworkID, OwnerKey: inv.OwnerKey, DeviceKey: base64.RawURLEncoding.EncodeToString(priv), ControlURL: strings.TrimRight(*control, "/"), Membership: m}
+	id := &network.Identity{Version: network.StateVersion, DeviceName: *name, NetworkID: inv.NetworkID, OwnerKey: inv.OwnerKey, DeviceKey: base64.RawURLEncoding.EncodeToString(priv), TunnelKey: tunnelPrivate, ControlURL: strings.TrimRight(*control, "/"), Membership: m}
 	for _, d := range m.Devices {
 		if d.Name == *name {
 			id.DeviceID = d.ID
@@ -160,7 +164,7 @@ func joinCommand(args []string) error {
 	if err := network.Save(network.StateDir(), id); err != nil {
 		return err
 	}
-	fmt.Printf("joined network=%s device=%s overlay=%s\n", m.NetworkName, *name, network.AddressFor(id.DeviceID))
+	fmt.Printf("joined network=%s device=%s overlay=%s\n", m.NetworkName, *name, overlayFor(id))
 	return nil
 }
 
@@ -183,7 +187,7 @@ func statusCommand() error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("network=%s\ndevice=%s\ndevice_id=%s\noverlay=%s\ncontrol=%s\nrevision=%d\n", id.Membership.NetworkName, id.DeviceName, id.DeviceID, network.AddressFor(id.DeviceID), id.ControlURL, id.Membership.Revision)
+	fmt.Printf("network=%s\ndevice=%s\ndevice_id=%s\noverlay=%s\ncontrol=%s\nrevision=%d\n", id.Membership.NetworkName, id.DeviceName, id.DeviceID, overlayFor(id), id.ControlURL, id.Membership.Revision)
 	return nil
 }
 func peersCommand() error {
@@ -297,4 +301,13 @@ func dbCheck() error {
 }
 func usage() {
 	fmt.Println("usage: spudshell <network|invite|join|status|peers|device|doctor|db-check|version>")
+}
+
+func overlayFor(id *network.Identity) string {
+	for _, device := range id.Membership.Devices {
+		if device.ID == id.DeviceID {
+			return device.OverlayIP
+		}
+	}
+	return "unknown"
 }
