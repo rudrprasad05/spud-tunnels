@@ -21,7 +21,12 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-export type DevicePage = { slug: string; label: string; icon: LucideIcon; group: "Overview" | "System" | "Services" | "Manage" };
+export type DevicePage = {
+  slug: string;
+  label: string;
+  icon: LucideIcon;
+  group: "Overview" | "System" | "Services" | "Manage";
+};
 export const DEVICE_PAGES: DevicePage[] = [
   { slug: "dashboard", label: "Dashboard", icon: LayoutDashboard, group: "Overview" },
   { slug: "metrics", label: "Metrics", icon: Activity, group: "System" },

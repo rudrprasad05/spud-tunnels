@@ -270,7 +270,7 @@ export function DeviceDashboardPage() {
         )}
       </DevicePage>
     );
-  const defaultLayout = saved.default;
+
   const ctx: WidgetCtx = {
     device,
     telemetry: metrics.data?.telemetry,

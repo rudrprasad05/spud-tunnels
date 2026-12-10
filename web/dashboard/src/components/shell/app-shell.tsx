@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Link, Outlet, useLocation } from "react-router";
+import { Link, Navigate, Outlet, useLocation } from "react-router";
+import { isAuthenticated, useAuth } from "@/lib/auth";
 import { Menu, Search } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -54,6 +55,7 @@ export function AppShell() {
   const [palette, setPalette] = useState(false);
   const { id } = useCurrentDevice();
   const loc = useLocation();
+  const auth = useAuth();
   useEffect(() => {
     if (id) setLastDevice(id);
   }, [id]);
@@ -62,6 +64,8 @@ export function AppShell() {
     window.scrollTo(0, 0);
   }, [loc.pathname]);
 
+  if (auth.loaded && !isAuthenticated(auth))
+    return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
   return (
     <DirtyGuardProvider>
       <a

@@ -9,7 +9,12 @@ export class ApiError extends Error {
   readonly status: number | null;
   readonly unreachable: boolean;
   readonly body: Record<string, unknown>;
-  constructor(message: string, status: number | null, unreachable = false, body: Record<string, unknown> = {}) {
+  constructor(
+    message: string,
+    status: number | null,
+    unreachable = false,
+    body: Record<string, unknown> = {},
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
@@ -95,7 +100,10 @@ export const login = async (password: string, code: string) => {
 };
 export const logout = () => send<{ ok: boolean }>("DELETE", "/api/v1/session");
 export const changePassword = (currentPassword: string, newPassword: string) =>
-  send<{ ok: boolean; recoveryCodes?: string[] }>("POST", "/api/v1/session/password", { currentPassword, newPassword });
+  send<{ ok: boolean; recoveryCodes?: string[] }>("POST", "/api/v1/session/password", {
+    currentPassword,
+    newPassword,
+  });
 
 export type SystemInfo = {
   hub: { version: string; commit: string; buildTime: string; goVersion: string; os: string; arch: string };
@@ -176,7 +184,8 @@ export type UptimeHistory = {
   outages: Outage[];
   availabilityPercent: number | null;
 };
-export const getUptime = (id: string, range: string) => request<UptimeHistory>(dev(id, `/uptime?range=${range}`));
+export const getUptime = (id: string, range: string) =>
+  request<UptimeHistory>(dev(id, `/uptime?range=${range}`));
 
 export type CompareSeries = {
   deviceId: string;
@@ -187,7 +196,17 @@ export type CompareSeries = {
 };
 export type CompareCurrent = Pick<
   ManagedDevice,
-  "id" | "name" | "reachability" | "cpuUsagePercent" | "memoryUsagePercent" | "storageUsagePercent" | "uptimeSeconds" | "os" | "architecture" | "agentVersion" | "counts"
+  | "id"
+  | "name"
+  | "reachability"
+  | "cpuUsagePercent"
+  | "memoryUsagePercent"
+  | "storageUsagePercent"
+  | "uptimeSeconds"
+  | "os"
+  | "architecture"
+  | "agentVersion"
+  | "counts"
 >;
 export const getCompare = (ids: string[], metric: string, range: string, subject?: string) =>
   request<{ metric: string; range: string; series: CompareSeries[]; current: CompareCurrent[] }>(
@@ -195,7 +214,11 @@ export const getCompare = (ids: string[], metric: string, range: string, subject
   );
 
 // ---- Collection state ----
-export type Collection = { state: "supported" | "unsupported" | "disabled" | "error"; reason?: string; asOf?: number };
+export type Collection = {
+  state: "supported" | "unsupported" | "disabled" | "error";
+  reason?: string;
+  asOf?: number;
+};
 
 // ---- Telemetry ----
 export type CpuMetrics = {
@@ -288,8 +311,18 @@ export const getMetricHistory = (id: string, range: MetricRange) =>
 
 export type Series = { name: string; subject?: string; points: [number, number, number, number][] };
 export const getSeries = (id: string, names: string[], range: MetricRange, subject?: string) =>
-  request<{ collection: Collection; range: string; resolution?: string; from?: number; to?: number; series: Series[] }>(
-    dev(id, `/metrics/series?names=${names.map(enc).join(",")}&range=${range}${subject ? `&subject=${enc(subject)}` : ""}`),
+  request<{
+    collection: Collection;
+    range: string;
+    resolution?: string;
+    from?: number;
+    to?: number;
+    series: Series[];
+  }>(
+    dev(
+      id,
+      `/metrics/series?names=${names.map(enc).join(",")}&range=${range}${subject ? `&subject=${enc(subject)}` : ""}`,
+    ),
   );
 
 // ---- Processes, storage, network, battery, security ----
@@ -375,14 +408,16 @@ export type Battery = {
   healthPercent?: number;
   cycleCount?: number;
 };
-export const getBattery = (id: string) => request<{ collection: Collection; battery?: Battery }>(dev(id, "/battery"));
+export const getBattery = (id: string) =>
+  request<{ collection: Collection; battery?: Battery }>(dev(id, "/battery"));
 
 export type SecuritySummary = {
   recentLogins: { time: number; kind: string; user: string; source: string; method?: string }[];
   failures24h: { source: string; count: number }[];
   failures7d: { source: string; count: number }[];
 };
-export const getSecurity = (id: string) => request<{ collection: Collection; summary?: SecuritySummary }>(dev(id, "/security"));
+export const getSecurity = (id: string) =>
+  request<{ collection: Collection; summary?: SecuritySummary }>(dev(id, "/security"));
 
 // ---- Logs ----
 export type LogEntry = {
@@ -490,12 +525,16 @@ export type ServicesInfo = {
   watched: string[];
 };
 export const getServices = (id: string) => request<ServicesInfo>(dev(id, "/services"));
-export const setWatchedUnits = (id: string, units: string[]) => send<{ units: string[] }>("PUT", dev(id, "/services/watch"), { units });
+export const setWatchedUnits = (id: string, units: string[]) =>
+  send<{ units: string[] }>("PUT", dev(id, "/services/watch"), { units });
 export type CheckInput = Omit<Check, "id" | "enabled"> & { enabled?: boolean };
 export const createCheck = (id: string, c: CheckInput) => send<Check>("POST", dev(id, "/checks"), c);
-export const updateCheck = (id: string, cid: string, c: CheckInput) => send<Check>("PUT", dev(id, `/checks/${enc(cid)}`), c);
-export const deleteCheck = (id: string, cid: string) => send<{ deleted: boolean }>("DELETE", dev(id, `/checks/${enc(cid)}`));
-export const runCheck = (id: string, cid: string) => send<CheckResult>("POST", dev(id, `/checks/${enc(cid)}/run`));
+export const updateCheck = (id: string, cid: string, c: CheckInput) =>
+  send<Check>("PUT", dev(id, `/checks/${enc(cid)}`), c);
+export const deleteCheck = (id: string, cid: string) =>
+  send<{ deleted: boolean }>("DELETE", dev(id, `/checks/${enc(cid)}`));
+export const runCheck = (id: string, cid: string) =>
+  send<CheckResult>("POST", dev(id, `/checks/${enc(cid)}/run`));
 
 // ---- OS, Tailscale, incidents, updates ----
 export type OsStatus = {
@@ -509,7 +548,8 @@ export type OsStatus = {
   ntpSynced: boolean | null;
   packagesNote?: string;
 };
-export const getOsStatus = (id: string) => request<{ collection: Collection; status?: OsStatus }>(dev(id, "/os-status"));
+export const getOsStatus = (id: string) =>
+  request<{ collection: Collection; status?: OsStatus }>(dev(id, "/os-status"));
 
 export type TransportStatus = {
   kind: string;
@@ -520,12 +560,26 @@ export type TransportStatus = {
   dnsName?: string;
   version?: string;
   error?: string;
-  peers: { name: string; addresses: string[]; path: string; online: boolean; lastSeen?: string; os?: string }[];
+  peers: {
+    name: string;
+    addresses: string[];
+    path: string;
+    online: boolean;
+    lastSeen?: string;
+    os?: string;
+  }[];
 };
 export type TailscaleInfo = {
   transports: TransportStatus[];
   asOf?: number;
-  fleetPeers: { id: string; name: string; reachability: Reachability; path: string; lastSeen?: number; agentVersion?: string }[];
+  fleetPeers: {
+    id: string;
+    name: string;
+    reachability: Reachability;
+    path: string;
+    lastSeen?: number;
+    agentVersion?: string;
+  }[];
 };
 export const getTailscale = (id: string) => request<TailscaleInfo>(dev(id, "/tailscale"));
 
@@ -541,7 +595,14 @@ export type Incident = {
   value?: number;
 };
 export type AlertRuleInfo = {
-  rule: { id: string; name: string; description: string; source: string; threshold?: number; forSeconds?: number };
+  rule: {
+    id: string;
+    name: string;
+    description: string;
+    source: string;
+    threshold?: number;
+    forSeconds?: number;
+  };
   active: boolean;
 };
 export type IncidentsInfo = {
@@ -566,7 +627,8 @@ export type UpdateStatus = {
   autoUpdate: boolean;
 };
 export const getUpdates = (id: string) => request<UpdateStatus>(dev(id, "/updates"));
-export const checkForUpdates = (id: string) => send<{ status: UpdateStatus; ok: boolean }>("POST", dev(id, "/updates/check"));
+export const checkForUpdates = (id: string) =>
+  send<{ status: UpdateStatus; ok: boolean }>("POST", dev(id, "/updates/check"));
 
 // ---- Audit, diagnostics ----
 export type AuditEntry = {
@@ -589,7 +651,14 @@ export type Diagnostics = {
   generatedAt: string;
   device: { id: string; name: string; fingerprint: string };
   agent: {
-    build: { version: string; commit: string; buildTime: string; goVersion: string; os: string; arch: string };
+    build: {
+      version: string;
+      commit: string;
+      buildTime: string;
+      goVersion: string;
+      os: string;
+      arch: string;
+    };
     startedAt: number;
     agentUptimeSeconds: number;
     hostUptimeSeconds: number;
@@ -602,9 +671,23 @@ export type Diagnostics = {
   collectors: { name: string; optIn: string; state: string; reason?: string; lastRun?: number }[];
   storage: StorageUsage;
   retention: { days: number; quotaMb: number };
-  certificate: { source: string; subject?: string; notAfter?: string; daysLeft?: number; trusted?: boolean } | null;
+  certificate: {
+    source: string;
+    subject?: string;
+    notAfter?: string;
+    daysLeft?: number;
+    trusted?: boolean;
+  } | null;
   transport: TransportStatus[];
-  peers: { id: string; name: string; reachability: Reachability; path: string; lastSeen?: number; lastError?: string; agentVersion?: string }[];
+  peers: {
+    id: string;
+    name: string;
+    reachability: Reachability;
+    path: string;
+    lastSeen?: number;
+    lastError?: string;
+    agentVersion?: string;
+  }[];
   recentErrors: LogEntry[];
   alertDelivery: { state: string; note: string };
 };
@@ -634,20 +717,26 @@ export const saveLayout = (id: string, layout: Layout, revision: number) =>
 export const resetLayout = (id: string) => send<{ layout: Layout }>("DELETE", dev(id, "/layout"));
 export const exportLayout = (id: string) =>
   request<{ format: string; formatVersion: number; layout: Layout }>(dev(id, "/layout/export"));
-export const importLayout = (id: string, file: unknown) => send<{ layout: Layout }>("POST", dev(id, "/layout/import"), file);
+export const importLayout = (id: string, file: unknown) =>
+  send<{ layout: Layout }>("POST", dev(id, "/layout/import"), file);
 
 // ---- Notes, links ----
 export const getNotes = (id: string) => request<{ text: string; updatedAt?: string }>(dev(id, "/notes"));
-export const saveNotes = (id: string, text: string) => send<{ text: string }>("PUT", dev(id, "/notes"), { text });
+export const saveNotes = (id: string, text: string) =>
+  send<{ text: string }>("PUT", dev(id, "/notes"), { text });
 
 export type ServiceLink = { id: string; label: string; scheme: "http" | "https"; port: number; path: string };
 export type LinkInput = Omit<ServiceLink, "id">;
 export const getLinks = (id: string) => request<{ links: ServiceLink[] }>(dev(id, "/links"));
 export const createLink = (id: string, l: LinkInput) => send<ServiceLink>("POST", dev(id, "/links"), l);
-export const updateLink = (id: string, lid: string, l: LinkInput) => send<ServiceLink>("PUT", dev(id, `/links/${enc(lid)}`), l);
-export const deleteLink = (id: string, lid: string) => send<{ deleted: boolean }>("DELETE", dev(id, `/links/${enc(lid)}`));
+export const updateLink = (id: string, lid: string, l: LinkInput) =>
+  send<ServiceLink>("PUT", dev(id, `/links/${enc(lid)}`), l);
+export const deleteLink = (id: string, lid: string) =>
+  send<{ deleted: boolean }>("DELETE", dev(id, `/links/${enc(lid)}`));
 export const getLinkSuggestions = (id: string) =>
-  request<{ collection: Collection; suggestions: { port: number; scheme: string; title?: string }[] }>(dev(id, "/links/suggestions"));
+  request<{ collection: Collection; suggestions: { port: number; scheme: string; title?: string }[] }>(
+    dev(id, "/links/suggestions"),
+  );
 
 // ---- Settings and opt-ins ----
 export type CatalogEntry = {
@@ -689,14 +778,17 @@ export type SettingsPatch = Partial<{
   logFiles: string[];
   updateChannel: string;
 }>;
-export const updateSettings = (id: string, p: SettingsPatch) => send<DeviceSettings>("PUT", dev(id, "/settings"), p);
+export const updateSettings = (id: string, p: SettingsPatch) =>
+  send<DeviceSettings>("PUT", dev(id, "/settings"), p);
 export const setOptin = (
   id: string,
   key: string,
   body: { enabled: boolean; data?: "keep" | "delete"; acknowledged?: boolean },
 ) => send<DeviceSettings>("PUT", dev(id, `/settings/optins/${enc(key)}`), body);
 export const getAllowlist = (id: string) =>
-  request<{ units: string[]; note?: string; editable: boolean; howToEdit: string }>(dev(id, "/restart-allowlist"));
+  request<{ units: string[]; note?: string; editable: boolean; howToEdit: string }>(
+    dev(id, "/restart-allowlist"),
+  );
 
 // ---- Actions ----
 export const rebootDevice = (id: string, confirm: string) =>

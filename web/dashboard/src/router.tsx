@@ -12,8 +12,15 @@ import { DeviceUpdatesPage } from "@/pages/device-updates";
 import { DeviceLinksPage } from "@/pages/device-links";
 import { DeviceDiagnosticsPage } from "@/pages/device-diagnostics";
 import { DeviceSettingsPage } from "@/pages/device-settings";
-import { FleetAlertsPage, FleetSettingsPage, FleetUpdatesPage } from "@/pages/fleet-pages";
+import { FleetAlertsPage, FleetComparePage, FleetSettingsPage, FleetUpdatesPage } from "@/pages/fleet-pages";
 import { LoginPage } from "@/pages/auth-pages";
+import {
+  DeviceProcessesPage,
+  DeviceStoragePage,
+  DeviceNetworkPage,
+  DeviceSecurityPage,
+  DeviceNotesPage,
+} from "@/pages/device-extra";
 import { NotFoundPage } from "@/pages/not-found";
 
 /** Gate in one place: every app route needs an authenticated session. */
@@ -38,10 +45,17 @@ const LegacyDevice = () => {
   return <Navigate to={`/d/${deviceId}/dashboard${search}`} replace />;
 };
 
+const Fallback = () => (
+  <p role="status" className="p-8 text-[13px] text-muted-foreground">
+    Loading…
+  </p>
+);
+
 export const router = createBrowserRouter([
-  { path: "/login", loader: loginLoader, element: <LoginPage /> },
+  { path: "/login", loader: loginLoader, hydrateFallbackElement: <Fallback />, element: <LoginPage /> },
   {
     loader: guard,
+    hydrateFallbackElement: <Fallback />,
     element: <AppShell />,
     children: [
       { index: true, element: <FleetOverviewPage /> },
@@ -52,6 +66,11 @@ export const router = createBrowserRouter([
           { index: true, element: <ToDashboard /> },
           { path: "dashboard", element: <DeviceDashboardPage /> },
           { path: "metrics", element: <DeviceMetricsPage /> },
+          { path: "processes", element: <DeviceProcessesPage /> },
+          { path: "storage", element: <DeviceStoragePage /> },
+          { path: "network", element: <DeviceNetworkPage /> },
+          { path: "security", element: <DeviceSecurityPage /> },
+          { path: "notes", element: <DeviceNotesPage /> },
           { path: "logs", element: <DeviceLogsPage /> },
           { path: "docker", element: <DeviceDockerPage /> },
           { path: "services", element: <DeviceServicesPage /> },
@@ -62,6 +81,7 @@ export const router = createBrowserRouter([
           { path: "settings", element: <DeviceSettingsPage /> },
         ],
       },
+      { path: "fleet/compare", element: <FleetComparePage /> },
       { path: "fleet/alerts", element: <FleetAlertsPage /> },
       { path: "fleet/updates", element: <FleetUpdatesPage /> },
       { path: "fleet/settings", element: <FleetSettingsPage /> },

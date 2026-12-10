@@ -32,7 +32,7 @@ import { LineChart } from "@/components/kana/line-chart";
 import { RelTime } from "@/components/kana/time";
 import { ToneBadge } from "@/components/kana/status";
 import type { DeviceTelemetry, ManagedDevice, MetricHistory } from "@/lib/api";
-import { formatBytes, formatDuration, formatPercent, formatRate, formatUptime, fromUnix } from "@/lib/format";
+import { formatBytes, formatPercent, formatUptime, fromUnix } from "@/lib/format";
 import { hasData, primaryStorage, primaryTemperature, seriesOf, sumSeries } from "@/lib/metrics";
 import {
   useBattery,

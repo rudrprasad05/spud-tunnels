@@ -74,8 +74,10 @@ function Source({
         checked={on}
         aria-label={entry.title}
         onCheckedChange={(next) => {
-          if (next) entry.sensitive ? setPending("enable") : void run({ enabled: true });
-          else setPending("disable");
+          if (next) {
+            if (entry.sensitive) setPending("enable");
+            else void run({ enabled: true });
+          } else setPending("disable");
         }}
       />
       <AlertDialog open={pending !== null} onOpenChange={(o) => !o && setPending(null)}>

@@ -1,62 +1,53 @@
 import { useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import type { ColumnDef } from "@tanstack/react-table";
-import { BellOff, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Input, Label } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { DataTable } from "@/components/kana/data-table";
-import { useDirty } from "@/components/kana/dirty-guard";
 import { DummyZone } from "@/components/kana/dummy";
-import { OptimisticSwitch } from "@/components/kana/optimistic-switch";
-import { LoadingRows, Page, PageHeader, Panel } from "@/components/kana/page";
+import { LineChart } from "@/components/kana/line-chart";
+import { EmptyState, LoadingRows, Page, PageHeader, Panel, Segmented } from "@/components/kana/page";
 import { ToneBadge } from "@/components/kana/status";
 import { RelTime } from "@/components/kana/time";
-import { SpecList } from "@/components/kana/spec";
-import {
-  checkForUpdates,
-  getAlerts,
-  getFleetSettings,
-  getFleetUpdates,
-  saveSetting,
-  type AlertItem,
-  type FleetUpdateRow,
-} from "@/lib/api";
-import { useDevices, useFixture } from "@/lib/queries";
+import { OptimisticSwitch } from "@/components/kana/optimistic-switch";
+import { useQuery } from "@tanstack/react-query";
+import * as api from "@/lib/api";
+import type { ManagedDevice, MetricRange } from "@/lib/api";
+import { fromUnix, versionLabel } from "@/lib/format";
 import { devicePath } from "@/lib/nav";
+import { useDevices, useFleetIncidents } from "@/lib/queries";
 import { stateTone } from "@/lib/status";
 
+type Row = ReturnType<typeof useFleetIncidents>["firing"][number];
+
 export function FleetAlertsPage() {
-  const q = useFixture(["alerts"], getAlerts);
-  const [muted, setMuted] = useState<Record<string, boolean>>({});
-  const [target, setTarget] = useState<AlertItem | null>(null);
-  const [dur, setDur] = useState("1h");
-  const columns = useMemo(
+  const { firing, history, loading, devices } = useFleetIncidents();
+  const unreachable = (devices.data ?? []).filter((d) => d.reachability !== "online");
+  const cols = useMemo(
     () =>
       [
         {
           id: "device",
           accessorFn: (a) => a.deviceName,
           header: "Device",
-          cell: ({ getValue }) => <span className="font-semibold">{getValue() as string}</span>,
+          cell: ({ row }) => (
+            <Link className="font-semibold hover:underline" to={devicePath(row.original.deviceId)}>
+              {row.original.deviceName}
+            </Link>
+          ),
         },
         {
-          id: "rule",
-          accessorFn: (a) => a.rule,
-          header: "Rule",
+          id: "msg",
+          accessorFn: (a) => a.message,
+          header: "Alert",
           cell: ({ row }) => (
             <span>
-              {row.original.rule}
-              <span className="block text-xs text-muted-foreground">{row.original.message}</span>
+              {row.original.message}
+              <span className="block text-xs text-muted-foreground">{row.original.rule}</span>
             </span>
           ),
         },
@@ -65,8 +56,16 @@ export function FleetAlertsPage() {
           accessorFn: (a) => a.severity,
           header: "Severity",
           cell: ({ row }) => (
-            <ToneBadge tone={row.original.severity === "critical" ? "destructive" : "warning"}>
-              {row.original.severity === "critical" ? "Critical" : "Warning"}
+            <ToneBadge
+              tone={
+                row.original.severity === "critical"
+                  ? "destructive"
+                  : row.original.severity === "warning"
+                    ? "warning"
+                    : "muted"
+              }
+            >
+              {row.original.severity}
             </ToneBadge>
           ),
         },
@@ -74,371 +73,437 @@ export function FleetAlertsPage() {
           id: "since",
           accessorFn: (a) => a.since,
           header: "Since",
-          cell: ({ row }) => <RelTime value={row.original.since} />,
+          cell: ({ row }) => <RelTime value={fromUnix(row.original.since)} />,
         },
         {
-          id: "mute",
-          header: "",
-          enableSorting: false,
+          id: "end",
+          accessorFn: (a) => a.resolvedAt ?? 0,
+          header: "Resolved",
           cell: ({ row }) =>
-            row.original.muted || muted[row.original.id] ? (
-              <ToneBadge tone="muted">Muted</ToneBadge>
+            row.original.resolvedAt ? (
+              <RelTime value={fromUnix(row.original.resolvedAt)} />
             ) : (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setTarget(row.original);
-                }}
-              >
-                <BellOff /> Mute
-              </Button>
+              <span className="text-muted-foreground">firing</span>
             ),
         },
-      ] as ColumnDef<AlertItem, unknown>[],
-    [muted],
+      ] as ColumnDef<Row, unknown>[],
+    [],
+  );
+  const card = (a: Row) => (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-semibold">{a.deviceName}</span>
+        <ToneBadge tone={a.severity === "critical" ? "destructive" : "warning"}>{a.severity}</ToneBadge>
+      </div>
+      <span className="text-xs text-muted-foreground">{a.message}</span>
+    </div>
   );
   return (
     <Page wide>
-      <PageHeader eyebrow="Fleet" title="Alerts" description="Active and muted alerts across all devices" />
-      <DummyZone note="Alert evaluation isn't built yet.">
-        {q.isPending ? (
-          <LoadingRows />
-        ) : (
-          <DataTable
-            label="Alerts"
-            columns={columns}
-            data={q.data ?? []}
-            getRowId={(a) => a.id}
-            searchText={(a) => `${a.deviceName} ${a.rule} ${a.message}`}
-            searchPlaceholder="Search alerts…"
-            filters={[
-              {
-                key: "severity",
-                label: "Severity",
-                options: [
-                  { value: "critical", label: "Critical" },
-                  { value: "warning", label: "Warning" },
-                ],
-                match: (a, v) => a.severity === v,
-              },
-            ]}
-            onRefresh={() => void q.refetch()}
-            refreshing={q.isFetching}
-            empty={{ title: "No active alerts" }}
-            renderCard={(a) => (
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold">{a.deviceName}</span>
-                  <ToneBadge tone={a.severity === "critical" ? "destructive" : "warning"}>
-                    {a.severity === "critical" ? "Critical" : "Warning"}
-                  </ToneBadge>
-                </div>
-                <span className="text-[13px]">{a.rule}</span>
-                <span className="text-xs text-muted-foreground">{a.message}</span>
-                {a.muted || muted[a.id] ? (
-                  <ToneBadge tone="muted">Muted</ToneBadge>
-                ) : (
-                  <span
-                    role="button"
-                    tabIndex={0}
-                    className="inline-flex min-h-10 w-fit items-center gap-1 text-[13px] font-medium text-primary"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setTarget(a);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.stopPropagation();
-                        setTarget(a);
-                      }
-                    }}
-                  >
-                    <BellOff className="size-4" /> Mute
-                  </span>
-                )}
-              </div>
+      <PageHeader
+        eyebrow="Fleet"
+        title="Alerts"
+        description="Each device evaluates its own rules; this page gathers what every reachable device reports. Email delivery isn't set up yet."
+      />
+      {unreachable.length ? (
+        <p className="text-[13px] text-warning">
+          Not included: {unreachable.map((d) => d.name).join(", ")} (not reachable from this hub).
+        </p>
+      ) : null}
+      <Tabs defaultValue="active">
+        <TabsList>
+          <TabsTrigger value="active">Active ({firing.length})</TabsTrigger>
+          <TabsTrigger value="history">History</TabsTrigger>
+        </TabsList>
+        <TabsContent value="active">
+          <Panel>
+            {loading ? (
+              <LoadingRows />
+            ) : (
+              <DataTable
+                label="Active alerts"
+                columns={cols.slice(0, 4)}
+                data={firing}
+                getRowId={(a) => `${a.deviceId}-${a.id}`}
+                searchText={(a) => `${a.deviceName} ${a.message}`}
+                renderCard={card}
+                empty={{
+                  title: "No active alerts",
+                  description: "Every reachable device is within its rules.",
+                }}
+              />
             )}
-          />
-        )}
-      </DummyZone>
-      <Dialog
-        open={!!target}
-        onOpenChange={(o) => {
-          if (!o) setTarget(null);
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Mute alert</DialogTitle>
-            <DialogDescription>
-              {target?.deviceName} · {target?.rule}
-            </DialogDescription>
-          </DialogHeader>
-          <Select value={dur} onValueChange={setDur}>
-            <SelectTrigger aria-label="Mute duration">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {["1h", "8h", "24h", "7d"].map((d) => (
-                <SelectItem key={d} value={d}>
-                  For {d}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setTarget(null)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={() => {
-                if (target) {
-                  setMuted((m) => ({ ...m, [target.id]: true }));
-                  toast.success(`Muted for ${dur} (sample data)`);
-                }
-                setTarget(null);
-              }}
-            >
-              Mute
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </Panel>
+        </TabsContent>
+        <TabsContent value="history">
+          <Panel>
+            {loading ? (
+              <LoadingRows />
+            ) : (
+              <DataTable
+                label="Alert history"
+                columns={cols}
+                data={history}
+                getRowId={(a) => `${a.deviceId}-${a.id}`}
+                searchText={(a) => `${a.deviceName} ${a.message}`}
+                renderCard={card}
+                empty={{ title: "No past alerts" }}
+              />
+            )}
+          </Panel>
+        </TabsContent>
+      </Tabs>
     </Page>
   );
 }
 
 export function FleetUpdatesPage() {
-  const q = useFixture(["fleet-updates"], getFleetUpdates);
-  const devices = useDevices();
-  const nav = useNavigate();
-  const columns = useMemo(
+  const q = useDevices();
+  const hub = q.data?.find((d) => d.isHub);
+  const sp = useQuery({
+    queryKey: ["updates", hub?.id ?? ""],
+    queryFn: () => api.getUpdates(hub!.id),
+    enabled: !!hub,
+    retry: 0,
+  });
+  const rows = q.data ?? [];
+  const latest = sp.data?.latestVersion;
+  const cols = useMemo(
     () =>
       [
         {
-          id: "device",
-          accessorFn: (r) => r.deviceName,
+          id: "name",
+          accessorFn: (d) => d.name,
           header: "Device",
-          cell: ({ getValue }) => <span className="font-semibold">{getValue() as string}</span>,
+          cell: ({ row }) => (
+            <Link className="font-semibold hover:underline" to={devicePath(row.original.id, "updates")}>
+              {row.original.name}
+            </Link>
+          ),
         },
         {
-          id: "cur",
-          accessorFn: (r) => r.current,
-          header: "Version",
-          cell: ({ getValue }) => <span className="figures">v{getValue() as string}</span>,
-        },
-        {
-          id: "target",
-          accessorFn: (r) => r.target,
-          header: "Target",
-          cell: ({ getValue }) => <span className="figures">v{getValue() as string}</span>,
+          id: "ver",
+          accessorFn: (d) => d.agentVersion,
+          header: "Spudshell",
+          cell: ({ row }) => <span className="figures">{versionLabel(row.original.agentVersion)}</span>,
         },
         {
           id: "state",
-          accessorFn: (r) => r.state,
+          accessorFn: (d) => d.agentVersion,
           header: "State",
-          cell: ({ row }) => <ToneBadge tone={stateTone(row.original.state)}>{row.original.state}</ToneBadge>,
+          cell: ({ row }) =>
+            latest ? (
+              <ToneBadge
+                tone={stateTone(
+                  row.original.agentVersion === latest.replace(/^v/, "") ||
+                    row.original.agentVersion === latest
+                    ? "up-to-date"
+                    : "pending",
+                )}
+              >
+                {row.original.agentVersion === latest.replace(/^v/, "") ||
+                row.original.agentVersion === latest
+                  ? "Up to date"
+                  : "Behind"}
+              </ToneBadge>
+            ) : (
+              <span className="text-muted-foreground">unknown</span>
+            ),
         },
         {
-          id: "checked",
-          accessorFn: (r) => r.lastChecked,
-          header: "Checked",
-          cell: ({ row }) => <RelTime value={row.original.lastChecked} />,
+          id: "os",
+          accessorFn: (d) => d.counts.pendingUpdates ?? -1,
+          header: "OS updates",
+          cell: ({ row }) => (
+            <span className="figures">{row.original.counts.pendingUpdates ?? "not reported"}</span>
+          ),
         },
-      ] as ColumnDef<FleetUpdateRow, unknown>[],
-    [],
+        {
+          id: "rb",
+          accessorFn: (d) => String(d.counts.rebootRequired),
+          header: "Reboot",
+          cell: ({ row }) =>
+            row.original.counts.rebootRequired == null ? (
+              <span className="text-muted-foreground">—</span>
+            ) : row.original.counts.rebootRequired ? (
+              <ToneBadge tone="warning">required</ToneBadge>
+            ) : (
+              <span>no</span>
+            ),
+        },
+      ] as ColumnDef<ManagedDevice, unknown>[],
+    [latest],
   );
-  const open = (r: FleetUpdateRow) => {
-    const d = devices.data?.find((x) => x.name === r.deviceName);
-    if (d) nav(devicePath(d.id, "updates"));
-    else toast.info("This sample device isn't in your fleet");
-  };
   return (
     <Page wide>
       <PageHeader
         eyebrow="Fleet"
         title="Updates"
-        description="Agent versions and rollout state"
+        description={
+          latest
+            ? `Latest Spudshell release on the ${sp.data?.channel} channel: ${versionLabel(latest)}`
+            : "Spudshell release status comes from GitHub; check it on a device's Updates page."
+        }
         actions={
-          <Button
-            variant="outline"
-            onClick={() =>
-              toast.promise(checkForUpdates(), {
-                loading: "Checking…",
-                success: "Update check queued (sample data)",
-                error: "Failed",
-              })
-            }
-          >
-            <RefreshCw /> Check for updates
-          </Button>
+          hub ? (
+            <Button
+              variant="outline"
+              onClick={async () => {
+                try {
+                  await api.checkForUpdates(hub.id);
+                  toast.success("Checked");
+                  void sp.refetch();
+                } catch (e) {
+                  toast.error((e as Error).message);
+                }
+              }}
+            >
+              <RefreshCw /> Check now
+            </Button>
+          ) : null
         }
       />
-      <DummyZone note="Rollouts aren't built yet.">
+      <Panel description="Installing updates from the UI isn't available yet; update each device with its installer. Package counts need the OS update source turned on per device.">
         {q.isPending ? (
           <LoadingRows />
         ) : (
           <DataTable
             label="Fleet updates"
-            columns={columns}
-            data={q.data ?? []}
-            getRowId={(r) => r.deviceName}
-            searchText={(r) => r.deviceName}
-            searchPlaceholder="Search devices…"
-            filters={[
-              {
-                key: "state",
-                label: "State",
-                options: ["up-to-date", "pending", "failed", "rebooting"].map((s) => ({
-                  value: s,
-                  label: s,
-                })),
-                match: (r, v) => r.state === v,
-              },
-            ]}
-            onRowClick={open}
-            onRefresh={() => void q.refetch()}
-            refreshing={q.isFetching}
-            renderCard={(r) => (
-              <div className="flex flex-col gap-1">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold">{r.deviceName}</span>
-                  <ToneBadge tone={stateTone(r.state)}>{r.state}</ToneBadge>
-                </div>
-                <span className="figures text-xs text-muted-foreground">
-                  v{r.current} → v{r.target}
-                </span>
+            columns={cols}
+            data={rows}
+            getRowId={(d) => d.id}
+            searchText={(d) => d.name}
+            renderCard={(d) => (
+              <div className="flex justify-between">
+                <span className="font-semibold">{d.name}</span>
+                <span className="figures">{versionLabel(d.agentVersion)}</span>
               </div>
             )}
           />
         )}
-      </DummyZone>
+      </Panel>
     </Page>
   );
 }
 
+function PasswordForm() {
+  const [cur, setCur] = useState("");
+  const [next, setNext] = useState("");
+  const [codes, setCodes] = useState<string[] | null>(null);
+  return (
+    <Panel
+      title="Password"
+      description="Changing it signs out every session on every device and issues new recovery codes."
+    >
+      <form
+        className="flex max-w-md flex-col gap-3"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          try {
+            const r = await api.changePassword(cur, next);
+            setCodes(r.recoveryCodes ?? []);
+            setCur("");
+            setNext("");
+            toast.success("Password changed");
+          } catch (x) {
+            toast.error((x as Error).message);
+          }
+        }}
+      >
+        <div className="grid gap-1.5">
+          <Label htmlFor="cp">Current password</Label>
+          <Input
+            id="cp"
+            type="password"
+            autoComplete="current-password"
+            value={cur}
+            onChange={(e) => setCur(e.target.value)}
+            required
+          />
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor="np">New password (12+ characters)</Label>
+          <Input
+            id="np"
+            type="password"
+            autoComplete="new-password"
+            minLength={12}
+            value={next}
+            onChange={(e) => setNext(e.target.value)}
+            required
+          />
+        </div>
+        <Button type="submit" className="w-fit" disabled={next.length < 12 || !cur}>
+          Change password
+        </Button>
+      </form>
+      {codes ? (
+        <div className="mt-4">
+          <p className="text-[13px] font-bold">New recovery codes — shown once:</p>
+          <ul className="figures mt-2 grid grid-cols-2 gap-2 rounded-md bg-muted p-3 text-[13px]">
+            {codes.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </Panel>
+  );
+}
+
 export function FleetSettingsPage() {
-  const q = useFixture(["fleet-settings"], getFleetSettings);
-  const nav = useNavigate();
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") ?? "alerts";
-  const [channel, setChannel] = useState<string | null>(null);
-  const saved = q.data?.updatePolicy.channel ?? "stable";
-  const cur = channel ?? saved;
-  const dirty = cur !== saved;
-  useDirty("fleet-settings", dirty);
-  const s = q.data;
+  const tab = params.get("tab") ?? "security";
   return (
     <Page>
+      <PageHeader eyebrow="Fleet" title="Settings" />
+      <Tabs value={tab} onValueChange={(v) => setParams({ tab: v }, { replace: true })}>
+        <TabsList>
+          <TabsTrigger value="security">Security</TabsTrigger>
+          <TabsTrigger value="alerts">Alert delivery</TabsTrigger>
+          <TabsTrigger value="updates">Update policy</TabsTrigger>
+        </TabsList>
+        <TabsContent value="security">
+          <PasswordForm />
+        </TabsContent>
+        <TabsContent value="alerts">
+          <DummyZone note="Alert email delivery isn't built yet. Devices still evaluate and show alerts.">
+            <Panel title="Email" description="Where alerts would be sent">
+              <div className="flex items-center justify-between text-[13px]">
+                <span>Email alerts</span>
+                <OptimisticSwitch
+                  value={false}
+                  label="Email alerts"
+                  onSave={async () => {
+                    throw new Error("Not available yet");
+                  }}
+                />
+              </div>
+            </Panel>
+          </DummyZone>
+        </TabsContent>
+        <TabsContent value="updates">
+          <DummyZone note="Rollout policy isn't built yet. Each device offers its own update status.">
+            <Panel title="Rollout" description="Channel and order">
+              <Select value="stable" onValueChange={() => toast.error("Not available yet")}>
+                <SelectTrigger aria-label="Fleet channel" className="w-48">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="stable">Stable</SelectItem>
+                </SelectContent>
+              </Select>
+            </Panel>
+          </DummyZone>
+        </TabsContent>
+      </Tabs>
+    </Page>
+  );
+}
+
+const COMPARE_METRICS = [
+  { v: "cpu.usage", l: "CPU usage", unit: "%" },
+  { v: "mem.usage", l: "Memory usage", unit: "%" },
+  { v: "disk.usage", l: "Storage usage", unit: "%" },
+  { v: "temp", l: "Temperature", unit: " °C" },
+];
+const RANGES: MetricRange[] = ["1h", "6h", "24h", "7d"];
+
+export function FleetComparePage() {
+  const devices = useDevices();
+  const [sel, setSel] = useState<string[]>([]);
+  const [metric, setMetric] = useState("cpu.usage");
+  const [range, setRange] = useState<MetricRange>("6h");
+  const chosen = sel.length >= 2 ? sel : (devices.data ?? []).slice(0, 4).map((d) => d.id);
+  const q = useQuery({
+    queryKey: ["compare", chosen.join(","), metric, range],
+    queryFn: () => api.getCompare(chosen, metric, range),
+    enabled: chosen.length >= 2,
+    retry: 0,
+    refetchInterval: 30_000,
+  });
+  const m = COMPARE_METRICS.find((x) => x.v === metric)!;
+  const times = [...new Set((q.data?.series ?? []).flatMap((s) => s.points.map((p) => p[0])))].sort(
+    (a, b) => a - b,
+  );
+  return (
+    <Page wide>
       <PageHeader
         eyebrow="Fleet"
-        title="Settings"
-        description="Alert rules, security and the update policy"
+        title="Compare"
+        description="Two to four devices on one metric. A device that is off or unreachable is shown as such, not as zero."
       />
-      <DummyZone note="Fleet settings aren't stored yet.">
-        {q.isPending || !s ? (
-          <LoadingRows />
+      <div className="flex flex-wrap items-center gap-3">
+        <Select value={metric} onValueChange={setMetric}>
+          <SelectTrigger aria-label="Metric" className="w-48">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {COMPARE_METRICS.map((x) => (
+              <SelectItem key={x.v} value={x.v}>
+                {x.l}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Segmented label="Time range" value={range} options={RANGES} onChange={setRange} />
+      </div>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Devices to compare">
+        {(devices.data ?? []).map((d) => {
+          const on = chosen.includes(d.id);
+          return (
+            <Button
+              key={d.id}
+              variant={on ? "default" : "outline"}
+              size="sm"
+              aria-pressed={on}
+              onClick={() =>
+                setSel(on ? chosen.filter((x) => x !== d.id) : chosen.length < 4 ? [...chosen, d.id] : chosen)
+              }
+            >
+              {d.name}
+            </Button>
+          );
+        })}
+      </div>
+      <Panel title={m.l}>
+        {chosen.length < 2 ? (
+          <EmptyState title="Pair another device to compare" description="You need at least two devices." />
+        ) : q.isPending ? (
+          <LoadingRows rows={3} />
+        ) : q.isError ? (
+          <EmptyState title="Couldn't compare" description={q.error.message} />
         ) : (
-          <Tabs value={tab} onValueChange={(v) => setParams({ tab: v }, { replace: true })}>
-            <TabsList className="mb-4">
-              <TabsTrigger value="alerts">Alert rules</TabsTrigger>
-              <TabsTrigger value="security">Security</TabsTrigger>
-              <TabsTrigger value="updates">Update policy</TabsTrigger>
-            </TabsList>
-            <TabsContent value="alerts">
-              <Panel title="Alert rules" description="Each switch saves immediately">
-                <ul className="flex flex-col divide-y">
-                  {s.alertRules.map((r) => (
-                    <li key={r.id} className="flex min-h-14 items-center justify-between gap-4 py-2">
-                      <div>
-                        <div className="font-semibold">
-                          {r.name}{" "}
-                          <ToneBadge tone={r.severity === "critical" ? "destructive" : "warning"}>
-                            {r.severity}
-                          </ToneBadge>
-                        </div>
-                        <div className="text-xs text-muted-foreground">{r.description}</div>
-                      </div>
-                      <OptimisticSwitch settingKey={`rule-${r.id}`} label={r.name} initial={r.enabled} />
-                    </li>
-                  ))}
-                </ul>
-              </Panel>
-            </TabsContent>
-            <TabsContent value="security">
-              <Panel title="Security" description="Password, two-step sign-in and recovery codes">
-                <SpecList
-                  items={[
-                    ["Two-step sign-in (TOTP)", s.security.totpEnabled ? "on" : "off"],
-                    ["Session length", `${s.security.sessionHours} h`],
-                    ["Recovery codes left", String(s.security.recoveryCodesLeft)],
-                  ]}
-                />
-                <div className="mt-4 flex flex-wrap gap-2">
-                  <Button variant="outline" onClick={() => toast.info("Password change isn't connected yet")}>
-                    Change password
-                  </Button>
-                  <Button variant="outline" onClick={() => nav("/enroll-totp")}>
-                    Set up authenticator
-                  </Button>
-                </div>
-              </Panel>
-            </TabsContent>
-            <TabsContent value="updates">
-              <Panel title="Update policy" description="Applies to every device">
-                <div className="flex max-w-md flex-col gap-4">
-                  <div className="grid gap-1.5">
-                    <span className="text-[13px] font-medium">Release channel</span>
-                    <Select value={cur} onValueChange={setChannel}>
-                      <SelectTrigger aria-label="Release channel">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="stable">Stable</SelectItem>
-                        <SelectItem value="beta">Beta</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <SpecList
-                    items={[
-                      ["Update window", s.updatePolicy.window],
-                      ["Rollout", s.updatePolicy.rolloutOrder],
-                    ]}
-                  />
-                  <div className="flex items-center justify-between gap-4">
-                    <div>
-                      <div className="font-semibold">Automatic updates</div>
-                      <div className="text-xs text-muted-foreground">Install inside the window</div>
-                    </div>
-                    <OptimisticSwitch
-                      settingKey="auto-update"
-                      label="Automatic updates"
-                      initial={s.updatePolicy.autoUpdate}
-                    />
-                  </div>
-                  <div className="flex gap-2">
-                    <Button
-                      disabled={!dirty}
-                      onClick={async () => {
-                        await saveSetting("channel", cur);
-                        toast.success(`Channel set to ${cur} (sample data)`);
-                        setChannel(null);
-                      }}
-                    >
-                      Save
-                    </Button>
-                    <Button variant="outline" disabled={!dirty} onClick={() => setChannel(null)}>
-                      Discard
-                    </Button>
-                  </div>
-                </div>
-              </Panel>
-            </TabsContent>
-          </Tabs>
+          <>
+            {times.length ? (
+              <LineChart
+                label={m.l}
+                times={times.map((t) => t * 1000)}
+                unit={m.unit}
+                height={240}
+                series={q.data.series
+                  .filter((s) => s.state === "ok")
+                  .map((s) => {
+                    const by = new Map(s.points.map((p) => [p[0], p[1]]));
+                    return { label: s.name, values: times.map((t) => by.get(t) ?? null) };
+                  })}
+              />
+            ) : (
+              <EmptyState title="No samples in this range" />
+            )}
+            <ul className="mt-3 flex flex-col gap-1 text-[13px]">
+              {q.data.series
+                .filter((s) => s.state !== "ok")
+                .map((s) => (
+                  <li key={s.deviceId}>
+                    <span className="font-semibold">{s.name}:</span> {s.state}
+                    {s.reason ? ` · ${s.reason}` : ""}
+                  </li>
+                ))}
+            </ul>
+          </>
         )}
-      </DummyZone>
+      </Panel>
     </Page>
   );
 }

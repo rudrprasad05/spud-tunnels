@@ -21,14 +21,22 @@ export const qk = {
 };
 const k = (name: string, id: string | undefined, ...rest: unknown[]) => [name, id ?? "", ...rest];
 
-export const useDevices = () => useQuery({ queryKey: qk.devices, queryFn: async () => (await api.listDevices()).devices, ...poll });
+export const useDevices = () =>
+  useQuery({ queryKey: qk.devices, queryFn: async () => (await api.listDevices()).devices, ...poll });
 export const useDevice = (id: string | undefined) =>
   useQuery({ queryKey: qk.device(id ?? ""), queryFn: () => api.getDevice(id!), enabled: !!id, ...poll });
-export const useSystemInfo = () => useQuery({ queryKey: qk.info, queryFn: api.getSystemInfo, staleTime: 60_000, retry: 0 });
+export const useSystemInfo = () =>
+  useQuery({ queryKey: qk.info, queryFn: api.getSystemInfo, staleTime: 60_000, retry: 0 });
 
 type Id = string | undefined;
 export const useDeviceMetrics = (id: Id) =>
-  useQuery({ queryKey: k("metrics", id), queryFn: () => api.getDeviceMetrics(id!), enabled: !!id, ...poll, retry: 0 });
+  useQuery({
+    queryKey: k("metrics", id),
+    queryFn: () => api.getDeviceMetrics(id!),
+    enabled: !!id,
+    ...poll,
+    retry: 0,
+  });
 export const useMetricHistory = (id: Id, range: MetricRange) =>
   useQuery({
     queryKey: k("history", id, range),
@@ -57,10 +65,18 @@ export const useLogs = (id: Id, q: LogQuery) =>
     retry: 0,
   });
 export const useLogSources = (id: Id) =>
-  useQuery({ queryKey: k("log-sources", id), queryFn: () => api.getLogSources(id!), enabled: !!id, ...slow, retry: 0 });
+  useQuery({
+    queryKey: k("log-sources", id),
+    queryFn: () => api.getLogSources(id!),
+    enabled: !!id,
+    ...slow,
+    retry: 0,
+  });
 
-const simple = <T,>(name: string, fn: (id: string) => Promise<T>, opts: typeof poll | typeof slow = poll) =>
-  (id: Id) => useQuery({ queryKey: k(name, id), queryFn: () => fn(id!), enabled: !!id, ...opts, retry: 0 });
+const simple =
+  <T>(name: string, fn: (id: string) => Promise<T>, opts: typeof poll | typeof slow = poll) =>
+  (id: Id) =>
+    useQuery({ queryKey: k(name, id), queryFn: () => fn(id!), enabled: !!id, ...opts, retry: 0 });
 
 export const useProcesses = simple("processes", api.getProcesses);
 export const useStorage = simple("storage", api.getStorage);
@@ -80,25 +96,52 @@ export const useLinkSuggestions = simple("link-suggestions", api.getLinkSuggesti
 export const useSettings = simple("settings", api.getSettings, slow);
 export const useAllowlist = simple("allowlist", api.getAllowlist, slow);
 export const useLayout = (id: Id) =>
-  useQuery({ queryKey: k("layout", id), queryFn: () => api.getLayout(id!), enabled: !!id, staleTime: Infinity, retry: 0 });
+  useQuery({
+    queryKey: k("layout", id),
+    queryFn: () => api.getLayout(id!),
+    enabled: !!id,
+    staleTime: Infinity,
+    retry: 0,
+  });
 export const useUptime = (id: Id, range: string) =>
-  useQuery({ queryKey: k("uptime", id, range), queryFn: () => api.getUptime(id!, range), enabled: !!id, ...slow, retry: 0 });
+  useQuery({
+    queryKey: k("uptime", id, range),
+    queryFn: () => api.getUptime(id!, range),
+    enabled: !!id,
+    ...slow,
+    retry: 0,
+  });
 export const useAudit = (id: Id) =>
   useQuery({ queryKey: k("audit", id), queryFn: () => api.getAudit(id!), enabled: !!id, ...slow, retry: 0 });
 
 /** Incidents from every device this hub can currently reach (fan-out, per-device failures tolerated). */
 export function useFleetIncidents() {
   const devices = useDevices();
-  const ids = (devices.data ?? []).filter((d) => d.reachability === "online" && d.counts.incidentsFiring + 0 >= 0).map((d) => d.id);
+  const ids = (devices.data ?? [])
+    .filter((d) => d.reachability === "online" && d.counts.incidentsFiring + 0 >= 0)
+    .map((d) => d.id);
   const results = useQueries({
-    queries: ids.map((id) => ({ queryKey: k("incidents", id), queryFn: () => api.getIncidents(id), ...poll, retry: 0 })),
+    queries: ids.map((id) => ({
+      queryKey: k("incidents", id),
+      queryFn: () => api.getIncidents(id),
+      ...poll,
+      retry: 0,
+    })),
   });
   const names = new Map((devices.data ?? []).map((d) => [d.id, d.name]));
   const firing = results.flatMap((r, i) =>
-    (r.data?.firing ?? []).map((inc) => ({ ...inc, deviceId: ids[i], deviceName: names.get(ids[i]) ?? ids[i] })),
+    (r.data?.firing ?? []).map((inc) => ({
+      ...inc,
+      deviceId: ids[i],
+      deviceName: names.get(ids[i]) ?? ids[i],
+    })),
   );
   const history = results.flatMap((r, i) =>
-    (r.data?.history ?? []).map((inc) => ({ ...inc, deviceId: ids[i], deviceName: names.get(ids[i]) ?? ids[i] })),
+    (r.data?.history ?? []).map((inc) => ({
+      ...inc,
+      deviceId: ids[i],
+      deviceName: names.get(ids[i]) ?? ids[i],
+    })),
   );
   return { firing, history, loading: results.some((r) => r.isLoading), devices };
 }
