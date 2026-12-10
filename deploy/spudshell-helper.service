@@ -1,0 +1,17 @@
+[Unit]
+Description=Spudshell privileged helper (typed local operations only)
+Before=spudshell-agent.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/spudshell-helper -socket /run/spudshell/helper.sock -user spudshell
+Restart=on-failure
+RuntimeDirectory=spudshell
+RuntimeDirectoryMode=0755
+Environment=SPUDSHELL_ALLOWLIST_FILE=/etc/spudshell/restart-allowlist
+NoNewPrivileges=true
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

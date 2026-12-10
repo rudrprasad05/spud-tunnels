@@ -1,25 +1,22 @@
-# Local environment
+
+bin/
+# Build artifacts
+.cache/
+coverage.out
+.dev/
+.DS_Store
+# Embedded dashboard build (copied by `make ui`)
 .env
 .env.local
-
-# Build artifacts
-bin/
-.cache/
 *.exe
-
 # Go
-*.test
-coverage.out
-
-# Node / dashboard
-web/dashboard/node_modules/
-web/dashboard/.svelte-kit/
-web/dashboard/build/
-
-# OS/editor
-.DS_Store
-.vscode/
-
-# Embedded dashboard build (copied by `make ui`)
 internal/webui/dist/*
 !internal/webui/dist/.gitkeep
+# Local environment
+# Node / dashboard
+# OS/editor
+*.test
+.vscode/
+web/dashboard/build/
+web/dashboard/node_modules/
+web/dashboard/.svelte-kit/
