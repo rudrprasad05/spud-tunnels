@@ -1,166 +1,97 @@
-import { useMemo, useState } from "react";
-import type { ColumnDef } from "@tanstack/react-table";
-import { RefreshCw } from "lucide-react";
+import { ExternalLink, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
+import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { DataTable } from "@/components/kana/data-table";
 import { DevicePage } from "@/components/kana/device-page";
-import { DummyZone } from "@/components/kana/dummy";
-import { LoadingRows } from "@/components/kana/page";
-import { ToneBadge } from "@/components/kana/status";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { QueryBoundary } from "@/components/kana/collection";
+import { Panel } from "@/components/kana/page";
 import { SpecList } from "@/components/kana/spec";
+import { ToneBadge } from "@/components/kana/status";
+import { RelTime } from "@/components/kana/time";
 import { useCurrentDevice } from "@/hooks/use-device";
-import { checkForUpdates, getUpdates, type UpdateItem } from "@/lib/api";
-import { useFixture } from "@/lib/queries";
-import { stateTone } from "@/lib/status";
+import { checkForUpdates } from "@/lib/api";
+import { fromUnix, versionLabel } from "@/lib/format";
+import { useUpdates } from "@/lib/queries";
 
 export function DeviceUpdatesPage() {
   const { id } = useCurrentDevice();
-  const q = useFixture(["updates", id ?? ""], () => getUpdates(id ?? ""));
-  const [sel, setSel] = useState<UpdateItem | null>(null);
-  const columns = useMemo(
-    () =>
-      [
-        {
-          id: "name",
-          accessorFn: (u) => u.name,
-          header: "Package",
-          cell: ({ row }) => (
-            <span>
-              <span className="font-semibold">{row.original.name}</span>{" "}
-              <span className="text-xs text-muted-foreground">{row.original.kind}</span>
-            </span>
-          ),
-        },
-        {
-          id: "current",
-          accessorFn: (u) => u.current,
-          header: "Installed",
-          cell: ({ getValue }) => <span className="figures">{getValue() as string}</span>,
-        },
-        {
-          id: "available",
-          accessorFn: (u) => u.available,
-          header: "Available",
-          cell: ({ getValue }) => <span className="figures">{getValue() as string}</span>,
-        },
-        {
-          id: "status",
-          accessorFn: (u) => u.status,
-          header: "Status",
-          cell: ({ row }) => (
-            <ToneBadge tone={stateTone(row.original.status)}>
-              {row.original.status === "ok"
-                ? "Installed"
-                : row.original.status === "failed"
-                  ? "Failed"
-                  : "Pending"}
-            </ToneBadge>
-          ),
-        },
-        {
-          id: "reboot",
-          accessorFn: (u) => String(u.rebootRequired),
-          header: "Reboot",
-          cell: ({ row }) =>
-            row.original.rebootRequired ? (
-              <ToneBadge tone="warning">Required</ToneBadge>
-            ) : (
-              <span className="text-muted-foreground">No</span>
-            ),
-        },
-      ] as ColumnDef<UpdateItem, unknown>[],
-    [],
-  );
+  const q = useUpdates(id);
+  const qc = useQueryClient();
+  const check = async () => {
+    if (!id) return;
+    try {
+      const r = await checkForUpdates(id);
+      void qc.invalidateQueries({ queryKey: ["updates", id] });
+      if (r.ok)
+        toast.success(
+          r.status.updateAvailable
+            ? `Version ${r.status.latestVersion} is available`
+            : "Spudshell is up to date",
+        );
+      else toast.error(`Update check failed: ${r.status.lastError ?? "unknown error"}`);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
   return (
     <DevicePage
-      wide
       actions={
-        <Button
-          variant="outline"
-          onClick={() =>
-            toast.promise(checkForUpdates(), {
-              loading: "Checking for updates…",
-              success: "Update check queued (sample data)",
-              error: "Update check failed",
-            })
-          }
-        >
-          <RefreshCw /> Check for updates
+        <Button variant="outline" onClick={() => void check()}>
+          <RefreshCw /> Check now
         </Button>
       }
     >
-      <DummyZone note="Update management needs the update service.">
-        {q.isPending ? (
-          <LoadingRows />
-        ) : (
-          <DataTable
-            label="Updates"
-            columns={columns}
-            data={q.data ?? []}
-            getRowId={(u) => u.id}
-            searchText={(u) => u.name}
-            searchPlaceholder="Search updates…"
-            filters={[
-              {
-                key: "status",
-                label: "Status",
-                options: [
-                  { value: "pending", label: "Pending" },
-                  { value: "failed", label: "Failed" },
-                  { value: "ok", label: "Installed" },
+      <QueryBoundary query={q}>
+        {(u) => (
+          <Panel
+            title="Spudshell"
+            description="Release status from GitHub Releases. The agent only reads it; it never downloads or installs anything by itself."
+          >
+            <SpecList
+              items={[
+                ["Installed", versionLabel(u.installedVersion)],
+                ["Channel", u.channel],
+                ["Latest", u.latestVersion ? versionLabel(u.latestVersion) : "unknown"],
+                ["Published", u.publishedAt ? <RelTime key="p" value={u.publishedAt} /> : null],
+                [
+                  "Last checked",
+                  u.lastChecked ? <RelTime key="c" value={fromUnix(u.lastChecked)} /> : "never",
                 ],
-                match: (u, v) => u.status === v,
-              },
-            ]}
-            onRowClick={setSel}
-            onRefresh={() => void q.refetch()}
-            refreshing={q.isFetching}
-            renderCard={(u) => (
-              <div className="flex flex-col gap-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold">{u.name}</span>
-                  <ToneBadge tone={stateTone(u.status)}>{u.status}</ToneBadge>
-                </div>
-                <span className="figures text-xs text-muted-foreground">
-                  {u.current} → {u.available}
-                </span>
-                {u.rebootRequired ? <span className="text-xs text-warning">Reboot required</span> : null}
-              </div>
-            )}
-          />
+                [
+                  "Status",
+                  u.lastError ? (
+                    <ToneBadge key="s" tone="warning">
+                      Check failed
+                    </ToneBadge>
+                  ) : u.updateAvailable ? (
+                    <ToneBadge key="s" tone="accent">
+                      Update available
+                    </ToneBadge>
+                  ) : (
+                    <ToneBadge key="s" tone="success">
+                      Up to date
+                    </ToneBadge>
+                  ),
+                ],
+              ]}
+            />
+            {u.lastError ? <p className="mt-3 text-[13px] text-warning">Last error: {u.lastError}</p> : null}
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <Button disabled title={u.installNote}>
+                Install update
+              </Button>
+              {u.latestUrl ? (
+                <Button asChild variant="ghost">
+                  <a href={u.latestUrl} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink /> Release notes
+                  </a>
+                </Button>
+              ) : null}
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">{u.installNote}</p>
+          </Panel>
         )}
-      </DummyZone>
-      <Sheet
-        open={!!sel}
-        onOpenChange={(o) => {
-          if (!o) setSel(null);
-        }}
-      >
-        <SheetContent>
-          {sel ? (
-            <>
-              <SheetHeader>
-                <SheetTitle>{sel.name}</SheetTitle>
-                <SheetDescription>
-                  {sel.kind === "agent" ? "Spudshell agent" : "System package"}
-                </SheetDescription>
-              </SheetHeader>
-              <div className="px-5 pb-5">
-                <SpecList
-                  items={[
-                    ["Installed", sel.current],
-                    ["Available", sel.available],
-                    ["Status", sel.status],
-                    ["Reboot", sel.rebootRequired ? "required" : "not needed"],
-                  ]}
-                />
-              </div>
-            </>
-          ) : null}
-        </SheetContent>
-      </Sheet>
+      </QueryBoundary>
     </DevicePage>
   );
 }

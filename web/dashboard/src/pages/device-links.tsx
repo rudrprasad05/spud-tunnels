@@ -17,11 +17,12 @@ import {
 } from "@/components/ui/sheet";
 import { DevicePage } from "@/components/kana/device-page";
 import { useDirty } from "@/components/kana/dirty-guard";
-import { DummyZone } from "@/components/kana/dummy";
-import { EmptyState, LoadingRows, Panel } from "@/components/kana/page";
+import { EmptyState, ErrorBanner, LoadingRows, Panel } from "@/components/kana/page";
 import { useCurrentDevice } from "@/hooks/use-device";
-import { getServiceLinks, type ServiceLink } from "@/lib/api";
-import { useFixture } from "@/lib/queries";
+import * as api from "@/lib/api";
+import type { ServiceLink } from "@/lib/api";
+import { useLinkSuggestions, useLinks } from "@/lib/queries";
+import { useQueryClient } from "@tanstack/react-query";
 
 const schema = z.object({
   label: z.string().min(1, "Give the link a label").max(40),
@@ -129,19 +130,29 @@ function LinkSheet({
 
 export function DeviceLinksPage() {
   const { id, device } = useCurrentDevice();
-  const q = useFixture(["links", id ?? ""], () => getServiceLinks(id ?? ""));
-  const [local, setLocal] = useState<ServiceLink[] | null>(null);
+  const q = useLinks(id);
+  const sug = useLinkSuggestions(id);
+  const qc = useQueryClient();
   const [edit, setEdit] = useState<ServiceLink | null>(null);
+  const [draft, setDraft] = useState<Partial<ServiceLink> | null>(null);
   const [open, setOpen] = useState(false);
-  const links = local ?? q.data ?? [];
-  const host = device?.hostname ?? "device";
-  const apply = (f: Form) => {
-    setLocal(
-      edit
-        ? links.map((l) => (l.id === edit.id ? { ...edit, ...f } : l))
-        : [...links, { id: `n${links.length}${Date.now()}`, ...f }],
-    );
-    toast.success(`Link "${f.label}" saved (sample data)`);
+  const links = q.data?.links ?? [];
+  const host =
+    device?.transport?.dnsName?.replace(/\.$/, "") ??
+    device?.transport?.addresses?.[0] ??
+    device?.hostname ??
+    "device";
+  const refresh = () => void qc.invalidateQueries({ queryKey: ["links", id] });
+  const apply = async (f: Form) => {
+    if (!id) return;
+    try {
+      if (edit) await api.updateLink(id, edit.id, f);
+      else await api.createLink(id, f);
+      toast.success(`Link "${f.label}" saved on this device`);
+      refresh();
+    } catch (e) {
+      toast.error(`Couldn't save the link: ${(e as Error).message}`);
+    }
   };
   return (
     <DevicePage
@@ -150,6 +161,7 @@ export function DeviceLinksPage() {
           variant="outline"
           onClick={() => {
             setEdit(null);
+            setDraft(null);
             setOpen(true);
           }}
         >
@@ -158,63 +170,112 @@ export function DeviceLinksPage() {
       }
     >
       <Panel title="Service links" description={`Shortcuts to services on ${device?.name ?? "this device"}`}>
-        <DummyZone note="Links are kept in this page only; the device doesn't store them yet.">
-          {q.isPending ? (
-            <LoadingRows />
-          ) : links.length === 0 ? (
-            <EmptyState
-              title="No links yet"
-              description="Add a link to reach a service by name instead of remembering its port."
-            />
-          ) : (
-            <ul className="flex flex-col divide-y">
-              {links.map((l) => (
-                <li key={l.id} className="flex min-h-12 items-center gap-2 py-2">
-                  <div className="leader min-w-0 flex-1 text-[13px]">
-                    <span className="font-semibold">{l.label}</span>
-                    <span className="figures truncate text-xs">
-                      {l.scheme}://{host}:{l.port}
-                      {l.path}
-                    </span>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Edit ${l.label}`}
-                    onClick={() => {
-                      setEdit(l);
-                      setOpen(true);
-                    }}
-                  >
-                    <Pencil />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Remove ${l.label}`}
-                    onClick={() => {
-                      setLocal(links.filter((x) => x.id !== l.id));
-                      toast.success(`Link "${l.label}" removed (sample data)`);
-                    }}
-                  >
-                    <Trash2 />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Open ${l.label}`}
-                    disabled
-                    title="Sample link"
+        {q.isPending ? (
+          <LoadingRows />
+        ) : q.isError ? (
+          <ErrorBanner
+            title="Couldn't load links"
+            message={q.error.message}
+            onRetry={() => void q.refetch()}
+          />
+        ) : links.length === 0 ? (
+          <EmptyState
+            title="No links yet"
+            description="Add a link to reach a service by name instead of remembering its port."
+          />
+        ) : (
+          <ul className="flex flex-col divide-y">
+            {links.map((l) => (
+              <li key={l.id} className="flex min-h-12 items-center gap-2 py-2">
+                <div className="leader min-w-0 flex-1 text-[13px]">
+                  <span className="font-semibold">{l.label}</span>
+                  <span className="figures truncate text-xs">
+                    {l.scheme}://{host}:{l.port}
+                    {l.path}
+                  </span>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Edit ${l.label}`}
+                  onClick={() => {
+                    setEdit(l);
+                    setOpen(true);
+                  }}
+                >
+                  <Pencil />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Remove ${l.label}`}
+                  onClick={async () => {
+                    try {
+                      await api.deleteLink(id!, l.id);
+                      toast.success(`Link "${l.label}" removed`);
+                      refresh();
+                    } catch (e) {
+                      toast.error((e as Error).message);
+                    }
+                  }}
+                >
+                  <Trash2 />
+                </Button>
+                <Button variant="ghost" size="icon" aria-label={`Open ${l.label}`} asChild>
+                  <a
+                    href={`${l.scheme}://${host}:${l.port}${l.path}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
                   >
                     <ExternalLink />
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </DummyZone>
+                  </a>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
       </Panel>
-      <LinkSheet link={edit} open={open} onOpenChange={setOpen} onSave={apply} />
+      {sug.data && sug.data.collection.state === "supported" && sug.data.suggestions.length > 0 ? (
+        <Panel
+          title="Suggestions"
+          description="Ports on this device that answered like a web page. Nothing is saved until you add it."
+        >
+          <ul className="flex flex-col divide-y">
+            {sug.data.suggestions.map((x) => (
+              <li key={x.port} className="flex items-center justify-between gap-2 py-2 text-[13px]">
+                <span>
+                  <span className="figures">
+                    {x.scheme}://:{x.port}
+                  </span>{" "}
+                  {x.title ? <span className="text-muted-foreground">· {x.title}</span> : null}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setEdit(null);
+                    setDraft({
+                      label: x.title ?? `Port ${x.port}`,
+                      scheme: x.scheme as "http" | "https",
+                      port: x.port,
+                      path: "/",
+                    });
+                    setOpen(true);
+                  }}
+                >
+                  Add
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      ) : null}
+      <LinkSheet
+        link={edit ?? (draft as ServiceLink | null)}
+        open={open}
+        onOpenChange={setOpen}
+        onSave={(f) => void apply(f)}
+      />
     </DevicePage>
   );
 }
