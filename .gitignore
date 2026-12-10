@@ -19,3 +19,7 @@ web/dashboard/build/
 # OS/editor
 .DS_Store
 .vscode/
+
+# Embedded dashboard build (copied by `make ui`)
+internal/webui/dist/*
+!internal/webui/dist/.gitkeep

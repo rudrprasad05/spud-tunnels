@@ -106,12 +106,12 @@ func TestUnsupportedPlatformIsLabelledNotZero(t *testing.T) {
 
 type fakeUnsupported struct{}
 
-func (fakeUnsupported) Name() string                                    { return "fake" }
-func (fakeUnsupported) OptIn() string                                   { return "metrics" }
-func (fakeUnsupported) Interval() time.Duration                         { return time.Minute }
-func (fakeUnsupported) Platform() (bool, string)                        { return false, "Not available on this platform" }
-func (fakeUnsupported) Storage() Storage                                { return Storage{} }
-func (fakeUnsupported) Collect(context.Context, *Env) error             { panic("must not run") }
+func (fakeUnsupported) Name() string                        { return "fake" }
+func (fakeUnsupported) OptIn() string                       { return "metrics" }
+func (fakeUnsupported) Interval() time.Duration             { return time.Minute }
+func (fakeUnsupported) Platform() (bool, string)            { return false, "Not available on this platform" }
+func (fakeUnsupported) Storage() Storage                    { return Storage{} }
+func (fakeUnsupported) Collect(context.Context, *Env) error { panic("must not run") }
 
 func TestErrorStateCarriesReason(t *testing.T) {
 	env := testEnv(t)
