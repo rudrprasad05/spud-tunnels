@@ -1,43 +1,203 @@
 /**
- * The only module that talks to the Spudshell agent (or to fixtures).
- * Pages and hooks import from here; when a backend endpoint for a fixture-backed
- * feature ships, only the function in this file changes.
+ * The only module that talks to the Spudshell agent. Types mirror the Go
+ * structs in internal/api and internal/collectors; internal/api/contract_test.go
+ * fails when a field used here disappears from the backend.
  */
-import alertsFixture from "@/fixtures/alerts.json";
-import dockerFixture from "@/fixtures/docker.json";
-import fleetSettingsFixture from "@/fixtures/fleet-settings.json";
-import linksFixture from "@/fixtures/links.json";
-import osStatusFixture from "@/fixtures/os-status.json";
-import servicesFixture from "@/fixtures/services.json";
-import updatesFixture from "@/fixtures/updates.json";
 
-// ---- Types carried over from the previous dashboard (real API) ----
-export type SystemInfo = {
-  application: string;
+// ---- Errors and requests ----
+export class ApiError extends Error {
+  readonly status: number | null;
+  readonly unreachable: boolean;
+  readonly body: Record<string, unknown>;
+  constructor(message: string, status: number | null, unreachable = false, body: Record<string, unknown> = {}) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.unreachable = unreachable;
+    this.body = body;
+  }
+}
+
+const TIMEOUT_MS = 10_000;
+let csrf = "";
+export const setCsrf = (t: string) => {
+  csrf = t;
+};
+let onUnauthenticated: (() => void) | null = null;
+export const setUnauthenticatedHandler = (fn: () => void) => {
+  onUnauthenticated = fn;
+};
+
+async function request<T>(path: string, init: RequestInit = {}, timeoutMs = TIMEOUT_MS): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const method = (init.method ?? "GET").toUpperCase();
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...init,
+      cache: "no-store",
+      credentials: "same-origin",
+      signal: controller.signal,
+      headers: {
+        Accept: "application/json",
+        ...(init.body ? { "Content-Type": "application/json" } : {}),
+        ...(method !== "GET" && csrf ? { "X-CSRF-Token": csrf } : {}),
+        ...init.headers,
+      },
+    });
+  } catch {
+    throw new ApiError("Can't reach the Spudshell agent", null, true);
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    const message = (payload.error as string | undefined) ?? `Request failed (${response.status})`;
+    if (response.status === 401 && !path.startsWith("/api/v1/session")) onUnauthenticated?.();
+    const gateway = [502, 503, 504].includes(response.status);
+    throw new ApiError(
+      message,
+      response.status,
+      payload.unreachable === true || (gateway && !payload.error),
+      payload,
+    );
+  }
+  return (await response.json()) as T;
+}
+
+const enc = encodeURIComponent;
+const dev = (id: string, rest = "") => `/api/v1/devices/${enc(id)}${rest}`;
+const send = <T>(method: string, path: string, body?: unknown) =>
+  request<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+
+// ---- Session ----
+export type SessionInfo = {
+  initialised: boolean;
+  authenticated: boolean;
+  csrfToken?: string;
+  deviceId: string;
+  deviceName: string;
   version: string;
-  build_commit: string;
-  build_time: string;
-  environment: string;
+  apiVersion: number;
+  devMode: boolean;
+  certWarning?: string;
 };
-export type Readiness = { status: string; database: string };
-export type NetworkStatus = {
-  network: string;
-  device: string;
-  device_id: string;
-  overlay: string;
-  control: string;
-  revision: number;
+export const getSessionInfo = async () => {
+  const s = await request<SessionInfo>("/api/v1/session");
+  setCsrf(s.csrfToken ?? "");
+  return s;
 };
-export type Peer = {
-  ID: string;
-  Name: string;
-  Overlay: string;
-  State: string;
-  Path: string;
-  Revoked: boolean;
+export const login = async (password: string, code: string) => {
+  const s = await send<SessionInfo>("POST", "/api/v1/session", { password, code });
+  setCsrf(s.csrfToken ?? "");
+  return s;
 };
-export type NetworkPeers = { peers: Peer[]; cached_revision: number };
-export type DeviceStatus = "enrolled" | "provisioning" | "online" | "degraded" | "offline" | "error";
+export const logout = () => send<{ ok: boolean }>("DELETE", "/api/v1/session");
+export const changePassword = (currentPassword: string, newPassword: string) =>
+  send<{ ok: boolean; recoveryCodes?: string[] }>("POST", "/api/v1/session/password", { currentPassword, newPassword });
+
+export type SystemInfo = {
+  hub: { version: string; commit: string; buildTime: string; goVersion: string; os: string; arch: string };
+  hubDeviceId: string;
+  hubDeviceName: string;
+  apiVersion: number;
+  peerApiVersion: number;
+  devMode: boolean;
+  startedAt: number;
+};
+export const getSystemInfo = () => request<SystemInfo>("/api/v1/system/info");
+
+// ---- Devices (fleet) ----
+export type Reachability = "online" | "unreachable" | "stale" | "offline";
+export type Counts = {
+  failedUnits: number | null;
+  failingChecks: number | null;
+  containersDown: number | null;
+  containersTotal: number | null;
+  pendingUpdates: number | null;
+  rebootRequired: boolean | null;
+  incidentsFiring: number;
+  incidentsCritical: number;
+};
+export type Endpoint = { kind: string; address: string };
+export type ManagedDevice = {
+  id: string;
+  name: string;
+  hostname?: string;
+  os?: string;
+  osVersion?: string;
+  architecture?: string;
+  kernel?: string;
+  agentVersion: string;
+  peerApiMax: number;
+  uptimeSeconds: number | null;
+  bootTime?: number;
+  cpuUsagePercent: number | null;
+  memoryUsagePercent: number | null;
+  storageUsagePercent: number | null;
+  optins: Record<string, boolean>;
+  collectors: Record<string, string>;
+  counts: Counts;
+  transport?: { kind: string; running: boolean; state: string; addresses: string[]; dnsName?: string };
+  maintenanceUntil?: number;
+  certWarning?: boolean;
+  collectedAt: number;
+  reachability: Reachability;
+  path: string;
+  isHub: boolean;
+  lastSeenAt?: number;
+  lastError?: string;
+  endpoints: Endpoint[];
+  versionSkew: boolean;
+  skewNote?: string;
+  fingerprint: string;
+  pairedAt: number;
+};
+export const listDevices = () => request<{ devices: ManagedDevice[]; hubId: string }>("/api/v1/devices");
+export const getDevice = (id: string) => request<ManagedDevice>(dev(id));
+export const createPairingCode = () =>
+  send<{ code: string; expiresAt: number; joinAddresses: string[]; fingerprint: string }>(
+    "POST",
+    "/api/v1/fleet/pairing-codes",
+  );
+export const renameDevice = (id: string, name: string) => send<ManagedDevice>("PATCH", dev(id), { name });
+export const setDeviceEndpoints = (id: string, endpoints: Endpoint[]) =>
+  send<ManagedDevice>("PATCH", dev(id), { endpoints });
+export const removeDevice = (id: string) => send<{ removed: boolean }>("DELETE", dev(id));
+
+export type Outage = { from: number; to: number };
+export type UptimeHistory = {
+  range: string;
+  from: number;
+  to: number;
+  boots: number[];
+  bootsAvailable: boolean;
+  outages: Outage[];
+  availabilityPercent: number | null;
+};
+export const getUptime = (id: string, range: string) => request<UptimeHistory>(dev(id, `/uptime?range=${range}`));
+
+export type CompareSeries = {
+  deviceId: string;
+  name: string;
+  state: "ok" | "unreachable" | "disabled" | "error";
+  reason?: string;
+  points: [number, number, number, number][];
+};
+export type CompareCurrent = Pick<
+  ManagedDevice,
+  "id" | "name" | "reachability" | "cpuUsagePercent" | "memoryUsagePercent" | "storageUsagePercent" | "uptimeSeconds" | "os" | "architecture" | "agentVersion" | "counts"
+>;
+export const getCompare = (ids: string[], metric: string, range: string, subject?: string) =>
+  request<{ metric: string; range: string; series: CompareSeries[]; current: CompareCurrent[] }>(
+    `/api/v1/compare?devices=${ids.map(enc).join(",")}&metric=${enc(metric)}&range=${range}${subject ? `&subject=${enc(subject)}` : ""}`,
+  );
+
+// ---- Collection state ----
+export type Collection = { state: "supported" | "unsupported" | "disabled" | "error"; reason?: string; asOf?: number };
+
+// ---- Telemetry ----
 export type CpuMetrics = {
   model: string | null;
   architecture: string;
@@ -66,8 +226,6 @@ export type StorageVolume = {
   availableBytes: number;
   usagePercent: number;
 };
-export type TemperatureSensor = { name: string; valueCelsius: number };
-export type FanSensor = { name: string; rpm: number };
 export type NetworkInterface = {
   name: string;
   state: string;
@@ -81,8 +239,8 @@ export type DeviceTelemetry = {
   cpu: CpuMetrics;
   memory: MemoryMetrics;
   storage: StorageVolume[];
-  temperatures?: TemperatureSensor[];
-  fans?: FanSensor[];
+  temperatures?: { name: string; valueCelsius: number }[];
+  fans?: { name: string; rpm: number }[];
   uptimeSeconds: number;
   bootTime?: string;
   hostname: string;
@@ -91,31 +249,14 @@ export type DeviceTelemetry = {
   kernel: string;
   architecture: string;
   agentVersion: string;
-  overlayIp?: string;
   lanIps: string[];
   network: NetworkInterface[];
+  load?: { one: number; five: number; fifteen: number };
+  pressure?: { resource: string; kind: string; avg10: number; avg60: number; avg300: number }[];
 };
-export type ManagedDevice = {
-  id: string;
-  name: string;
-  hostname: string;
-  status: DeviceStatus;
-  os: string | null;
-  osVersion: string | null;
-  architecture: string | null;
-  kernel: string | null;
-  agentVersion: string | null;
-  overlayIp: string | null;
-  lanIps: string[];
-  uptimeSeconds: number | null;
-  lastSeenAt: string | null;
-  cpuUsagePercent: number | null;
-  memoryUsagePercent: number | null;
-  storageUsagePercent: number | null;
-  metrics?: DeviceTelemetry;
-  stale: boolean;
-};
-export type LogEntry = { timestamp: string; level?: string; source: string; message: string };
+export const getDeviceMetrics = (id: string) =>
+  request<{ collection: Collection; telemetry?: DeviceTelemetry }>(dev(id, "/metrics"));
+
 export type MetricPoint = {
   timestamp: string;
   cpuUsagePercent: number | null;
@@ -128,174 +269,445 @@ export type MetricPoint = {
   storageUsagePercent: number | null;
   cpuTemperatureCelsius: number | null;
   fanRpm: number | null;
-};
-export type MetricHistory = {
-  range: string;
-  from: string;
-  to: string;
-  resolution: string;
-  points: MetricPoint[];
+  load1: number | null;
+  load5: number | null;
+  load15: number | null;
 };
 export type MetricRange = "1h" | "6h" | "24h" | "7d" | "30d";
 export const METRIC_RANGES: MetricRange[] = ["1h", "6h", "24h", "7d", "30d"];
+export type MetricHistory = {
+  collection: Collection;
+  range: string;
+  from: string;
+  to: string;
+  resolution?: string;
+  points: MetricPoint[];
+};
+export const getMetricHistory = (id: string, range: MetricRange) =>
+  request<MetricHistory>(dev(id, `/metrics/history?range=${range}`));
 
-// ---- Types for features the backend does not provide yet (fixture-backed) ----
-export type Severity = "info" | "warning" | "critical";
-export type AlertItem = {
-  id: string;
-  deviceName: string;
-  rule: string;
-  severity: Severity;
-  since: string;
-  muted: boolean;
+export type Series = { name: string; subject?: string; points: [number, number, number, number][] };
+export const getSeries = (id: string, names: string[], range: MetricRange, subject?: string) =>
+  request<{ collection: Collection; range: string; resolution?: string; from?: number; to?: number; series: Series[] }>(
+    dev(id, `/metrics/series?names=${names.map(enc).join(",")}&range=${range}${subject ? `&subject=${enc(subject)}` : ""}`),
+  );
+
+// ---- Processes, storage, network, battery, security ----
+export type Process = {
+  pid: number;
+  user: string;
+  name: string;
+  cpuPercent: number;
+  memoryBytes: number;
+  uptimeSeconds: number;
+  cmdline?: string;
+};
+export type ProcessSnapshot = {
+  topCpu: Process[];
+  topMemory: Process[];
+  cpuKnown: boolean;
+  commandLines: boolean;
+  total: number;
+};
+export const getProcesses = (id: string) =>
+  request<{ collection: Collection; processes?: ProcessSnapshot }>(dev(id, "/processes"));
+
+export type DiskHealth = {
+  device: string;
+  model?: string;
+  supported: boolean;
+  reason?: string;
+  passed?: boolean;
+  temperatureCelsius?: number;
+  powerOnHours?: number;
+  reallocatedSectors?: number;
+  pendingSectors?: number;
+  uncorrectableSectors?: number;
+  percentageUsed?: number;
+  mediaErrors?: number;
+};
+export type Forecast = {
+  mount: string;
+  usedBytes: number;
+  totalBytes: number;
+  slopeBytesPerDay: number;
+  daysUntilFull: number | null;
+  state: "filling" | "not_filling" | "insufficient_history";
+  historyHours: number;
+  note?: string;
+};
+export type StorageInfo = {
+  metrics: Collection;
+  health: Collection;
+  volumes?: StorageVolume[];
+  asOf?: number;
+  forecast?: Forecast[];
+  disks?: DiskHealth[];
+  healthAsOf?: number;
+};
+export const getStorage = (id: string) => request<StorageInfo>(dev(id, "/storage"));
+
+export type Listener = {
+  protocol: string;
+  address: string;
+  port: number;
+  process?: string;
+  pid?: number;
+  allInterfaces: boolean;
+  ownerKnown: boolean;
+  web?: string;
+};
+export type NetworkInfo = {
+  metrics: Collection;
+  throughput: Collection;
+  ports: Collection;
+  interfaces?: NetworkInterface[];
+  currentRates?: Record<string, Record<string, number>>;
+  listeners?: Listener[];
+  portsAsOf?: number;
+};
+export const getNetwork = (id: string) => request<NetworkInfo>(dev(id, "/network"));
+
+export type Battery = {
+  present: boolean;
+  chargePercent?: number;
+  status?: string;
+  healthPercent?: number;
+  cycleCount?: number;
+};
+export const getBattery = (id: string) => request<{ collection: Collection; battery?: Battery }>(dev(id, "/battery"));
+
+export type SecuritySummary = {
+  recentLogins: { time: number; kind: string; user: string; source: string; method?: string }[];
+  failures24h: { source: string; count: number }[];
+  failures7d: { source: string; count: number }[];
+};
+export const getSecurity = (id: string) => request<{ collection: Collection; summary?: SecuritySummary }>(dev(id, "/security"));
+
+// ---- Logs ----
+export type LogEntry = {
+  timestamp: string;
+  ts: number;
+  level?: string;
+  source: string;
+  unit?: string;
   message: string;
 };
-export type AlertRule = {
-  id: string;
-  name: string;
-  description: string;
-  enabled: boolean;
-  severity: Severity;
+export type LogQuery = {
+  source: string;
+  level: string;
+  search: string;
+  unit: string;
+  container: string;
+  range: string;
+  limit: number;
+  before?: number;
 };
+export type LogPage = {
+  collection: Collection;
+  entries: LogEntry[];
+  hasMore: boolean;
+  nextBefore?: number;
+  sources: Record<string, { state: string; reason?: string }>;
+};
+export const getLogs = (id: string, q: LogQuery) => {
+  const p = new URLSearchParams();
+  if (q.source && q.source !== "all") p.set("source", q.source);
+  if (q.level) p.set("level", q.level);
+  if (q.search) p.set("search", q.search);
+  if (q.unit) p.set("unit", q.unit);
+  if (q.container) p.set("container", q.container);
+  if (q.range) p.set("range", q.range);
+  p.set("limit", String(q.limit));
+  if (q.before) p.set("before", String(q.before));
+  return request<LogPage>(dev(id, `/logs?${p}`));
+};
+export const getLogSources = (id: string) =>
+  request<{ units: string[]; containers: string[]; files: string[] }>(dev(id, "/logs/units"));
+
+// ---- Docker, services, checks ----
 export type DockerContainer = {
   id: string;
   name: string;
   image: string;
-  state: "running" | "exited" | "restarting" | "unhealthy";
+  state: string;
   status: string;
-  cpuPercent: number;
-  memoryBytes: number;
-  ports: string[];
+  health?: string;
   restartCount: number;
+  cpuPercent: number | null;
+  memoryBytes: number | null;
+  memoryLimit?: number;
+  ports: string[];
 };
-export type ServiceUnit = {
+export type DockerInfo = {
+  collection: Collection;
+  docker?: { available: boolean; reason?: string; containers: DockerContainer[] };
+};
+export const getDocker = (id: string) => request<DockerInfo>(dev(id, "/docker"));
+
+export type Unit = {
+  name: string;
+  description?: string;
+  load: string;
+  active: string;
+  sub: string;
+  watched: boolean;
+  failed: boolean;
+  restarts?: number;
+  result?: string;
+  activeSince?: string;
+  restartable: boolean;
+};
+export type Timer = { name: string; activates: string; next?: number; last?: number; lastResult?: string };
+export type Check = {
   id: string;
   name: string;
-  kind: "systemd" | "check";
-  state: "active" | "failed" | "inactive" | "passing" | "failing";
-  detail: string;
-  lastChecked: string;
-};
-export type UpdateItem = {
-  id: string;
-  name: string;
-  current: string;
-  available: string;
-  kind: "agent" | "package";
-  status: "pending" | "failed" | "ok";
-  rebootRequired: boolean;
-};
-export type ServiceLink = { id: string; label: string; scheme: "http" | "https"; port: number; path: string };
-export type OsStatus = {
-  pendingUpdates: number;
-  rebootRequired: boolean;
-  lastBoot: string;
-  timezone: string;
-  ntpSynced: boolean;
-  securityUpdates: number;
-  users: number;
-};
-export type FleetSettings = {
-  alertRules: AlertRule[];
-  security: { totpEnabled: boolean; sessionHours: number; recoveryCodesLeft: number };
-  updatePolicy: { channel: "stable" | "beta"; autoUpdate: boolean; window: string; rolloutOrder: string };
-};
-export type FleetUpdateRow = {
-  deviceName: string;
-  current: string;
+  type: "http" | "tcp" | "tls";
   target: string;
-  state: "up-to-date" | "pending" | "failed" | "rebooting";
-  lastChecked: string;
+  intervalSeconds: number;
+  timeoutSeconds: number;
+  expect?: string;
+  warnDays: number;
+  failDays: number;
+  enabled: boolean;
 };
+export type CheckResult = {
+  checkId: string;
+  time: number;
+  state: "passing" | "warning" | "failing";
+  latencyMs: number;
+  detail: string;
+  value?: number;
+};
+export type ServicesInfo = {
+  collection: Collection;
+  checksCollection: Collection;
+  units?: Unit[];
+  timers?: Timer[];
+  checks: { check: Check; result?: CheckResult }[];
+  restartAllowlist: string[];
+  restartEnabled: boolean;
+  watched: string[];
+};
+export const getServices = (id: string) => request<ServicesInfo>(dev(id, "/services"));
+export const setWatchedUnits = (id: string, units: string[]) => send<{ units: string[] }>("PUT", dev(id, "/services/watch"), { units });
+export type CheckInput = Omit<Check, "id" | "enabled"> & { enabled?: boolean };
+export const createCheck = (id: string, c: CheckInput) => send<Check>("POST", dev(id, "/checks"), c);
+export const updateCheck = (id: string, cid: string, c: CheckInput) => send<Check>("PUT", dev(id, `/checks/${enc(cid)}`), c);
+export const deleteCheck = (id: string, cid: string) => send<{ deleted: boolean }>("DELETE", dev(id, `/checks/${enc(cid)}`));
+export const runCheck = (id: string, cid: string) => send<CheckResult>("POST", dev(id, `/checks/${enc(cid)}/run`));
 
-// ---- Errors and request helper ----
-export class ApiError extends Error {
-  readonly status: number | null;
-  readonly unreachable: boolean;
-  constructor(message: string, status: number | null, unreachable = false) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.unreachable = unreachable;
-  }
-}
+// ---- OS, Tailscale, incidents, updates ----
+export type OsStatus = {
+  packageManager: string;
+  pendingUpdates: number | null;
+  securityUpdates: number | null;
+  rebootRequired: boolean | null;
+  rebootNote?: string;
+  packages: { name: string; available: string; security: boolean }[];
+  timezone?: string;
+  ntpSynced: boolean | null;
+  packagesNote?: string;
+};
+export const getOsStatus = (id: string) => request<{ collection: Collection; status?: OsStatus }>(dev(id, "/os-status"));
 
-const TIMEOUT_MS = 8000;
+export type TransportStatus = {
+  kind: string;
+  available: boolean;
+  running: boolean;
+  state: string;
+  addresses: string[];
+  dnsName?: string;
+  version?: string;
+  error?: string;
+  peers: { name: string; addresses: string[]; path: string; online: boolean; lastSeen?: string; os?: string }[];
+};
+export type TailscaleInfo = {
+  transports: TransportStatus[];
+  asOf?: number;
+  fleetPeers: { id: string; name: string; reachability: Reachability; path: string; lastSeen?: number; agentVersion?: string }[];
+};
+export const getTailscale = (id: string) => request<TailscaleInfo>(dev(id, "/tailscale"));
 
-async function request<T>(path: string, init: RequestInit = {}, timeoutMs = TIMEOUT_MS): Promise<T> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  let response: Response;
-  try {
-    response = await fetch(path, {
-      ...init,
-      cache: "no-store",
-      credentials: "same-origin",
-      signal: controller.signal,
-      headers: {
-        Accept: "application/json",
-        ...(init.body ? { "Content-Type": "application/json" } : {}),
-        ...init.headers,
-      },
-    });
-  } catch {
-    throw new ApiError("Can't reach the Spudshell agent", null, true);
-  } finally {
-    clearTimeout(timer);
-  }
-  // A dev proxy with no upstream answers 5xx with an empty body; treat gateway errors as unreachable.
-  if (response.status === 502 || response.status === 503 || response.status === 504) {
-    const payload = await response.json().catch(() => null);
-    throw new ApiError(payload?.error ?? "Can't reach the Spudshell agent", response.status, !payload?.error);
-  }
-  if (!response.ok) {
-    const payload = await response.json().catch(() => ({}));
-    throw new ApiError(payload.error ?? `Request failed (${response.status})`, response.status);
-  }
-  return (await response.json()) as T;
-}
+export type Incident = {
+  id: number;
+  rule: string;
+  subject?: string;
+  severity: "info" | "warning" | "critical";
+  state: "firing" | "resolved";
+  message: string;
+  since: number;
+  resolvedAt?: number;
+  value?: number;
+};
+export type AlertRuleInfo = {
+  rule: { id: string; name: string; description: string; source: string; threshold?: number; forSeconds?: number };
+  active: boolean;
+};
+export type IncidentsInfo = {
+  firing: Incident[];
+  history: Incident[];
+  rules: AlertRuleInfo[];
+  delivery: { state: string; note: string };
+};
+export const getIncidents = (id: string) => request<IncidentsInfo>(dev(id, "/incidents"));
 
-const enc = encodeURIComponent;
+export type UpdateStatus = {
+  installedVersion: string;
+  channel: string;
+  latestVersion?: string;
+  latestUrl?: string;
+  publishedAt?: string;
+  lastChecked?: number;
+  lastError?: string;
+  updateAvailable: boolean;
+  installAvailable: boolean;
+  installNote: string;
+  autoUpdate: boolean;
+};
+export const getUpdates = (id: string) => request<UpdateStatus>(dev(id, "/updates"));
+export const checkForUpdates = (id: string) => send<{ status: UpdateStatus; ok: boolean }>("POST", dev(id, "/updates/check"));
 
-// ---- Real endpoints ----
-export const getSystemInfo = () => request<SystemInfo>("/api/v1/system/info");
-export const getReadiness = () => request<Readiness>("/health/ready");
-export const getNetworkStatus = () => request<NetworkStatus>("/api/v1/network/status");
-export const listDevices = async () =>
-  (await request<{ devices: ManagedDevice[] }>("/api/v1/devices")).devices;
-export const getDevice = (id: string) => request<ManagedDevice>(`/api/v1/devices/${enc(id)}`);
-export const getDeviceMetrics = (id: string) =>
-  request<DeviceTelemetry>(`/api/v1/devices/${enc(id)}/metrics`);
-export const getMetricHistory = (id: string, range: MetricRange) =>
-  request<MetricHistory>(`/api/v1/devices/${enc(id)}/metrics/history?range=${range}`);
-export type LogQuery = { source: string; limit: number; search: string };
-export const getLogs = async (id: string, q: LogQuery) =>
-  (
-    await request<{ entries: LogEntry[] }>(
-      `/api/v1/devices/${enc(id)}/logs?source=${enc(q.source)}&limit=${q.limit}&search=${enc(q.search)}`,
-    )
-  ).entries ?? [];
-export const rebootDevice = (id: string) =>
-  request<{ action: string; status: string; message: string }>(`/api/v1/devices/${enc(id)}/actions/reboot`, {
-    method: "POST",
-    body: JSON.stringify({ action: "reboot" }),
+// ---- Audit, diagnostics ----
+export type AuditEntry = {
+  id: number;
+  time: number;
+  actor: string;
+  originHub?: string;
+  action: string;
+  subject?: string;
+  outcome: string;
+  detail?: string;
+};
+export const getAudit = (id: string, before?: number, action?: string) =>
+  request<{ entries: AuditEntry[]; nextBefore: number }>(
+    dev(id, `/audit?limit=50${before ? `&before=${before}` : ""}${action ? `&action=${enc(action)}` : ""}`),
+  );
+
+export type Diagnostics = {
+  format: string;
+  generatedAt: string;
+  device: { id: string; name: string; fingerprint: string };
+  agent: {
+    build: { version: string; commit: string; buildTime: string; goVersion: string; os: string; arch: string };
+    startedAt: number;
+    agentUptimeSeconds: number;
+    hostUptimeSeconds: number;
+    schemaVersion: number;
+    apiVersion: number;
+    peerApiVersion: number;
+    devMode: boolean;
+  };
+  helper: { available: boolean; note?: string };
+  collectors: { name: string; optIn: string; state: string; reason?: string; lastRun?: number }[];
+  storage: StorageUsage;
+  retention: { days: number; quotaMb: number };
+  certificate: { source: string; subject?: string; notAfter?: string; daysLeft?: number; trusted?: boolean } | null;
+  transport: TransportStatus[];
+  peers: { id: string; name: string; reachability: Reachability; path: string; lastSeen?: number; lastError?: string; agentVersion?: string }[];
+  recentErrors: LogEntry[];
+  alertDelivery: { state: string; note: string };
+};
+export const getDiagnostics = (id: string) => request<Diagnostics>(dev(id, "/diagnostics"));
+export const diagnosticsBundleUrl = (id: string) => dev(id, "/diagnostics/bundle");
+
+// ---- Layout ----
+export type WidgetInstance = {
+  id: string;
+  type: string;
+  span: number;
+  rows: number;
+  title?: string;
+  config?: Record<string, string>;
+};
+export type Layout = { version: number; widgets: WidgetInstance[] };
+export type LayoutState = {
+  layout: Layout;
+  custom: boolean;
+  revision: number;
+  default: Layout;
+  widgetTypes: string[];
+};
+export const getLayout = (id: string) => request<LayoutState>(dev(id, "/layout"));
+export const saveLayout = (id: string, layout: Layout, revision: number) =>
+  send<{ layout: Layout; revision: number }>("PUT", dev(id, "/layout"), { layout, revision });
+export const resetLayout = (id: string) => send<{ layout: Layout }>("DELETE", dev(id, "/layout"));
+export const exportLayout = (id: string) =>
+  request<{ format: string; formatVersion: number; layout: Layout }>(dev(id, "/layout/export"));
+export const importLayout = (id: string, file: unknown) => send<{ layout: Layout }>("POST", dev(id, "/layout/import"), file);
+
+// ---- Notes, links ----
+export const getNotes = (id: string) => request<{ text: string; updatedAt?: string }>(dev(id, "/notes"));
+export const saveNotes = (id: string, text: string) => send<{ text: string }>("PUT", dev(id, "/notes"), { text });
+
+export type ServiceLink = { id: string; label: string; scheme: "http" | "https"; port: number; path: string };
+export type LinkInput = Omit<ServiceLink, "id">;
+export const getLinks = (id: string) => request<{ links: ServiceLink[] }>(dev(id, "/links"));
+export const createLink = (id: string, l: LinkInput) => send<ServiceLink>("POST", dev(id, "/links"), l);
+export const updateLink = (id: string, lid: string, l: LinkInput) => send<ServiceLink>("PUT", dev(id, `/links/${enc(lid)}`), l);
+export const deleteLink = (id: string, lid: string) => send<{ deleted: boolean }>("DELETE", dev(id, `/links/${enc(lid)}`));
+export const getLinkSuggestions = (id: string) =>
+  request<{ collection: Collection; suggestions: { port: number; scheme: string; title?: string }[] }>(dev(id, "/links/suggestions"));
+
+// ---- Settings and opt-ins ----
+export type CatalogEntry = {
+  key: string;
+  title: string;
+  description: string;
+  privacy: string;
+  estimatedBytesPerDay: number;
+  sensitive: boolean;
+};
+export type StorageUsage = {
+  databaseBytes: number;
+  quotaBytes: number;
+  percent: number;
+  rows: Record<string, number>;
+  oldestSample?: number;
+  auditRows: number;
+};
+export type DeviceSettings = {
+  displayName: string;
+  optins: Record<string, boolean>;
+  catalog: CatalogEntry[];
+  retentionDays: number;
+  quotaMb: number;
+  commandLines: boolean;
+  logFiles: string[];
+  updateChannel: "stable" | "prerelease";
+  estimateBytes: number;
+  usage: StorageUsage;
+  collectors: { name: string; optIn: string; state: string; reason?: string; lastRun?: number }[];
+  setupConfirmed: boolean;
+};
+export const getSettings = (id: string) => request<DeviceSettings>(dev(id, "/settings"));
+export type SettingsPatch = Partial<{
+  displayName: string;
+  retentionDays: number;
+  quotaMb: number;
+  commandLines: boolean;
+  logFiles: string[];
+  updateChannel: string;
+}>;
+export const updateSettings = (id: string, p: SettingsPatch) => send<DeviceSettings>("PUT", dev(id, "/settings"), p);
+export const setOptin = (
+  id: string,
+  key: string,
+  body: { enabled: boolean; data?: "keep" | "delete"; acknowledged?: boolean },
+) => send<DeviceSettings>("PUT", dev(id, `/settings/optins/${enc(key)}`), body);
+export const getAllowlist = (id: string) =>
+  request<{ units: string[]; note?: string; editable: boolean; howToEdit: string }>(dev(id, "/restart-allowlist"));
+
+// ---- Actions ----
+export const rebootDevice = (id: string, confirm: string) =>
+  send<{ action: string; status: string; dryRun: boolean; message: string; maintenanceUntil: number }>(
+    "POST",
+    dev(id, "/actions/reboot"),
+    { action: "reboot", deviceId: id, confirm },
+  );
+export const restartUnit = (id: string, unit: string) =>
+  send<{ unit: string; status: string; dryRun: boolean }>("POST", dev(id, "/actions/restart-unit"), {
+    unit,
+    deviceId: id,
+    confirm: unit,
   });
-
-// ---- Fixture-backed (replace the body when the endpoint exists) ----
-const fixture = async <T>(data: unknown): Promise<T> => structuredClone(data) as T;
-export const getAlerts = () => fixture<AlertItem[]>(alertsFixture.alerts);
-export const getFleetSettings = () => fixture<FleetSettings>(fleetSettingsFixture);
-export const getDockerContainers = (_deviceId: string) =>
-  fixture<DockerContainer[]>(dockerFixture.containers);
-export const getServices = (_deviceId: string) => fixture<ServiceUnit[]>(servicesFixture.services);
-export const getUpdates = (_deviceId: string) => fixture<UpdateItem[]>(updatesFixture.items);
-export const getFleetUpdates = () => fixture<FleetUpdateRow[]>(updatesFixture.fleet);
-export const getServiceLinks = (_deviceId: string) => fixture<ServiceLink[]>(linksFixture.links);
-export const getOsStatus = (_deviceId: string) => fixture<OsStatus>(osStatusFixture);
-/** Placeholder for a future "toggle saves" endpoint. Fixtures resolve after a short delay; `fail` simulates an error. */
-export const saveSetting = async (_key: string, _value: unknown, fail = false): Promise<void> => {
-  await new Promise((r) => setTimeout(r, 250));
-  if (fail) throw new ApiError("Could not save the setting", 500);
-};
-export const sendTestAlert = async (): Promise<void> => saveSetting("test-alert", true);
-export const checkForUpdates = async (): Promise<void> => saveSetting("check-updates", true);

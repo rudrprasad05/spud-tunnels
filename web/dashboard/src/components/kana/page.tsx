@@ -3,7 +3,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DataAge } from "@/components/kana/data-age";
-import { DummyBanner } from "@/components/kana/dummy";
 
 export function Page({
   children,
@@ -48,7 +47,6 @@ export type PanelProps = {
   actions?: React.ReactNode;
   updatedAt?: number | string | null;
   stale?: boolean;
-  dummy?: boolean;
   className?: string;
   bodyClassName?: string;
   children: React.ReactNode;
@@ -59,7 +57,6 @@ export function Panel({
   actions,
   updatedAt,
   stale,
-  dummy,
   className,
   bodyClassName,
   children,
@@ -81,7 +78,6 @@ export function Panel({
           </div>
         </div>
       ) : null}
-      {dummy ? <DummyBanner className="mb-4" /> : null}
       <div className={cn("min-w-0 flex-1", bodyClassName)}>{children}</div>
     </section>
   );

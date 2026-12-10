@@ -1,5 +1,5 @@
 import { AlertTriangle } from "lucide-react";
-import { useHubName } from "@/hooks/use-hub";
+import { useAuth } from "@/lib/auth";
 import { useCurrentDevice } from "@/hooks/use-device";
 import { ApiError } from "@/lib/api";
 import { useDevices } from "@/lib/queries";
@@ -22,7 +22,8 @@ function Banner({ tone, children }: { tone: "warning" | "destructive"; children:
 }
 
 export function Banners() {
-  const hub = useHubName();
+  const auth = useAuth();
+  const hub = auth.info?.deviceName ?? "this device";
   const devices = useDevices();
   const { id, device } = useCurrentDevice();
   const unreachable = devices.isError && devices.error instanceof ApiError && devices.error.unreachable;
@@ -46,23 +47,27 @@ export function Banners() {
           The agent answered with an error: {devices.error.message}. Showing the last data received.
         </Banner>
       ) : null}
-      {id && device && !unreachable && (device.status === "offline" || device.status === "error") ? (
+      {id &&
+      device &&
+      !unreachable &&
+      (device.reachability === "offline" || device.reachability === "stale") ? (
         <Banner tone="warning">
-          Viewing cached data from <RelTime value={device.lastSeenAt} /> — {device.name} is{" "}
-          {device.status === "error" ? "reporting an error" : "offline"}.
+          Viewing cached data from <RelTime value={device.lastSeenAt ? device.lastSeenAt * 1000 : null} /> —{" "}
+          {device.name} is {device.reachability === "offline" ? "offline" : "not reporting"}.
         </Banner>
-      ) : id &&
-        device &&
-        !unreachable &&
-        device.stale &&
-        device.lastSeenAt &&
-        Date.now() - new Date(device.lastSeenAt).getTime() > 90_000 ? (
+      ) : id && device && !unreachable && device.reachability === "unreachable" ? (
         <Banner tone="warning">
-          {device.name} hasn't reported since <RelTime value={device.lastSeenAt} />. The data shown is cached
-          from {hub}.
+          {device.name} can't be reached from {hub}, but other devices can still see it. Try opening it from
+          another device.
         </Banner>
       ) : null}
-      {/* "Listening outside Tailscale" (UI-002) and "Update failed" banners need agent endpoints that don't exist yet. */}
+      {id && device?.versionSkew ? <Banner tone="warning">{device.skewNote}</Banner> : null}
+      {auth.info?.certWarning ? <Banner tone="warning">{auth.info.certWarning}</Banner> : null}
+      {auth.info?.devMode ? (
+        <Banner tone="warning">
+          Development mode: this agent is listening on loopback without Tailscale. Release builds refuse this.
+        </Banner>
+      ) : null}
     </>
   );
 }

@@ -23,3 +23,11 @@ export function peakIndex(values: (number | null)[]) {
   });
   return b;
 }
+
+/** Sum the per-subject series with the given name into one aligned series (e.g. all interfaces). */
+export function sumSeries(series: { name: string; points: [number, number, number, number][] }[], name: string): Series {
+  const acc = new Map<number, number>();
+  for (const s of series) if (s.name === name) for (const [t, v] of s.points) acc.set(t, (acc.get(t) ?? 0) + v);
+  const times = [...acc.keys()].sort((a, b) => a - b);
+  return { times: times.map((t) => t * 1000), values: times.map((t) => acc.get(t) ?? null) };
+}

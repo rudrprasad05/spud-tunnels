@@ -17,8 +17,6 @@ import { useDevices } from "@/lib/queries";
 import { osArch } from "@/lib/format";
 import { DEVICE_PAGES, devicePath, setLastDevice } from "@/lib/nav";
 import { deviceStatus } from "@/lib/status";
-import { activeMaintenance, useMaintenanceMap } from "@/lib/maintenance";
-import { maintenanceStatus } from "@/lib/status";
 import { cn } from "@/lib/utils";
 
 export function DeviceSwitcher({ onNavigate }: { onNavigate?: () => void }) {
@@ -27,7 +25,6 @@ export function DeviceSwitcher({ onNavigate }: { onNavigate?: () => void }) {
   const loc = useLocation();
   const { id, device, status } = useCurrentDevice();
   const devices = useDevices();
-  const map = useMaintenanceMap();
   const slug = DEVICE_PAGES.find((p) => loc.pathname.endsWith(`/${p.slug}`))?.slug ?? "dashboard";
 
   const go = (to: string) => {
@@ -77,8 +74,7 @@ export function DeviceSwitcher({ onNavigate }: { onNavigate?: () => void }) {
             </CommandGroup>
             <CommandGroup heading="Devices">
               {(devices.data ?? []).map((d) => {
-                const m = activeMaintenance(map, d);
-                const st = m ? maintenanceStatus(m.label) : deviceStatus(d);
+                const st = deviceStatus(d);
                 return (
                   <CommandItem
                     key={d.id}

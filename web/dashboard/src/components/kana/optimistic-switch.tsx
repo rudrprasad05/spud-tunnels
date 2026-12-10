@@ -1,33 +1,33 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
-import { saveSetting } from "@/lib/api";
 
-/** Toggles save immediately and roll back with a toast if saving fails. */
+/** Saves immediately and rolls back with a toast if saving fails. */
 export function OptimisticSwitch({
-  settingKey,
-  initial,
+  value,
   label,
-  fail,
+  onSave,
+  disabled,
 }: {
-  settingKey: string;
-  initial: boolean;
+  value: boolean;
   label: string;
-  fail?: boolean;
+  onSave: (next: boolean) => Promise<unknown>;
+  disabled?: boolean;
 }) {
-  const [on, setOn] = useState(initial);
+  const [on, setOn] = useState(value);
   const [busy, setBusy] = useState(false);
+  useEffect(() => setOn(value), [value]);
   return (
     <Switch
       checked={on}
-      disabled={busy}
+      disabled={busy || disabled}
       aria-label={label}
       onCheckedChange={async (next) => {
         const prev = on;
         setOn(next);
         setBusy(true);
         try {
-          await saveSetting(settingKey, next, fail);
+          await onSave(next);
           toast.success(`${label}: ${next ? "on" : "off"}`);
         } catch (e) {
           setOn(prev);

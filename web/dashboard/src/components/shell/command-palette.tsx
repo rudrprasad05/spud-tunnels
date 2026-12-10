@@ -10,11 +10,12 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
-import { Bell, CircleDot, LayoutGrid, RefreshCw } from "lucide-react";
+import { CircleDot, LayoutGrid, RefreshCw } from "lucide-react";
 import { useDeviceId } from "@/hooks/use-device";
 import { useDevices } from "@/lib/queries";
 import { DEVICE_PAGES, FLEET_PAGES, devicePath, setLastDevice } from "@/lib/nav";
-import { checkForUpdates, sendTestAlert } from "@/lib/api";
+import { checkForUpdates } from "@/lib/api";
+import { useQueryClient } from "@tanstack/react-query";
 
 export function CommandPalette({
   open,
@@ -26,6 +27,7 @@ export function CommandPalette({
   const nav = useNavigate();
   const id = useDeviceId();
   const devices = useDevices();
+  const qc = useQueryClient();
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -42,13 +44,25 @@ export function CommandPalette({
     onOpenChange(false);
     fn();
   };
-  const action = (label: string, fn: () => Promise<void>, done: string) =>
+  const checkUpdates = () =>
     run(() => {
-      toast.promise(fn(), {
-        loading: `${label}…`,
-        success: `${done} (sample data — not connected yet)`,
-        error: `${label} failed`,
-      });
+      const target = id ?? devices.data?.find((d) => d.isHub)?.id;
+      if (!target) return;
+      toast.promise(
+        checkForUpdates(target).then((r) => {
+          void qc.invalidateQueries({ queryKey: ["updates", target] });
+          if (!r.ok) throw new Error(r.status.lastError ?? "check failed");
+          return r;
+        }),
+        {
+          loading: "Checking for updates…",
+          success: (r) =>
+            r.status.updateAvailable
+              ? `Version ${r.status.latestVersion} is available`
+              : "Spudshell is up to date",
+          error: (e) => `Update check failed: ${e instanceof Error ? e.message : "unknown error"}`,
+        },
+      );
     });
 
   return (
@@ -100,17 +114,8 @@ export function CommandPalette({
               ))}
             </CommandGroup>
             <CommandGroup heading="Actions">
-              <CommandItem
-                value="check for updates"
-                onSelect={() => action("Checking for updates", checkForUpdates, "Update check queued")}
-              >
+              <CommandItem value="check for updates" onSelect={checkUpdates}>
                 <RefreshCw /> Check for updates
-              </CommandItem>
-              <CommandItem
-                value="send test alert"
-                onSelect={() => action("Sending test alert", sendTestAlert, "Test alert sent")}
-              >
-                <Bell /> Send test alert
               </CommandItem>
             </CommandGroup>
           </CommandList>

@@ -1,33 +1,50 @@
 /**
- * All authentication-state logic lives here. The session API does not exist yet, so
- * nothing is gated. When it ships, set GATING_ENABLED and implement `fetchSession`;
- * pages and routes do not change. No tokens or secrets are ever stored in the browser.
+ * Authentication state. The agent owns the session (an HttpOnly cookie); the
+ * browser only holds the CSRF token in memory. Nothing secret is persisted.
  */
 import { useSyncExternalStore } from "react";
+import * as api from "@/lib/api";
+import type { SessionInfo } from "@/lib/api";
 
-export const GATING_ENABLED = false;
-
-export type Session = { authenticated: boolean; role: "owner" };
-let session: Session = { authenticated: !GATING_ENABLED, role: "owner" };
+type State = { loaded: boolean; info: SessionInfo | null; unreachable: boolean };
+let state: State = { loaded: false, info: null, unreachable: false };
 const listeners = new Set<() => void>();
-
-export const getSession = () => session;
-export function subscribeSession(fn: () => void) {
-  listeners.add(fn);
-  return () => listeners.delete(fn);
-}
-function set(next: Session) {
-  session = next;
+const set = (s: State) => {
+  state = s;
   listeners.forEach((l) => l());
-}
-export const useSession = () => useSyncExternalStore(subscribeSession, getSession);
+};
 
-/** Fixture sign-in: accepts any input. Replace with a real call to the session API. */
-export async function signIn(): Promise<void> {
-  set({ authenticated: true, role: "owner" });
+export const getAuth = () => state;
+export const useAuth = () =>
+  useSyncExternalStore(
+    (cb) => {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    () => state,
+  );
+
+export async function loadSession(): Promise<State> {
+  try {
+    set({ loaded: true, info: await api.getSessionInfo(), unreachable: false });
+  } catch (e) {
+    set({ loaded: true, info: null, unreachable: e instanceof api.ApiError && e.unreachable });
+  }
+  return state;
 }
-export async function signOut(): Promise<void> {
-  set({ authenticated: false, role: "owner" });
+
+export async function signIn(password: string, code: string) {
+  set({ loaded: true, info: await api.login(password, code), unreachable: false });
 }
-/** True when the router must redirect to /login. Always false while gating is off. */
-export const requiresLogin = (s: Session) => GATING_ENABLED && !s.authenticated;
+export async function signOut() {
+  try {
+    await api.logout();
+  } finally {
+    await loadSession();
+  }
+}
+// A 401 from any call means the session ended (idle, absolute, or credentials changed elsewhere).
+api.setUnauthenticatedHandler(() => {
+  if (state.info?.authenticated) set({ ...state, info: { ...state.info, authenticated: false } });
+});
+export const isAuthenticated = (s: State) => !!s.info?.authenticated;

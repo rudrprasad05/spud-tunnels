@@ -13,7 +13,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { rebootDevice, type ManagedDevice } from "@/lib/api";
-import { startMaintenance } from "@/lib/maintenance";
 
 export function RebootDialog({
   device,
@@ -27,11 +26,11 @@ export function RebootDialog({
   const [typed, setTyped] = useState("");
   const qc = useQueryClient();
   const m = useMutation({
-    mutationFn: () => rebootDevice(device.id),
+    mutationFn: () => rebootDevice(device.id, typed),
     onSuccess: (r) => {
-      startMaintenance(device.id, "Rebooting");
       toast.success(r.message || `Reboot requested for ${device.name}`);
       void qc.invalidateQueries({ queryKey: ["devices"] });
+      void qc.invalidateQueries({ queryKey: ["device", device.id] });
       onOpenChange(false);
     },
     onError: (e: Error) => toast.error(`Reboot failed: ${e.message}`),
@@ -49,6 +48,11 @@ export function RebootDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Reboot {device.name}?</AlertDialogTitle>
           <AlertDialogDescription>
+            {device.optins.reboot ? null : (
+              <span className="mb-2 block font-bold text-warning">
+                Reboot is turned off for this device. Enable it in the device's Settings first.
+              </span>
+            )}
             The device goes offline until it starts again. <span className="figures">{device.name}</span> · ID{" "}
             <span className="figures break-all">{device.id}</span>
           </AlertDialogDescription>
@@ -72,7 +76,11 @@ export function RebootDialog({
           />
           <AlertDialogFooter className="mt-2">
             <AlertDialogCancel type="button">Cancel</AlertDialogCancel>
-            <Button type="submit" variant="destructive" disabled={!matches || m.isPending}>
+            <Button
+              type="submit"
+              variant="destructive"
+              disabled={!matches || m.isPending || !device.optins.reboot}
+            >
               {m.isPending ? "Sending…" : "Reboot"}
             </Button>
           </AlertDialogFooter>

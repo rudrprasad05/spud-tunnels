@@ -1,13 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
-import { QRCodeSVG } from "qrcode.react";
-import { Copy, Download } from "lucide-react";
-import { toast } from "sonner";
+import { useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Brand } from "@/components/kana/brand";
-import { DummyBanner } from "@/components/kana/dummy";
-import { signIn } from "@/lib/auth";
+import { ErrorBanner } from "@/components/kana/page";
+import { ApiError } from "@/lib/api";
+import { signIn, useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
 function AuthShell({
@@ -25,10 +23,7 @@ function AuthShell({
       <div className="w-full max-w-[400px] rounded-lg border bg-card p-6">
         <h1 className="text-xl">{title}</h1>
         {description ? <p className="mt-1 text-[13px] text-muted-foreground">{description}</p> : null}
-        <div className="mt-5 flex flex-col gap-4">
-          <DummyBanner>sign-in doesn't gate the app yet</DummyBanner>
-          {children}
-        </div>
+        <div className="mt-5 flex flex-col gap-4">{children}</div>
       </div>
     </main>
   );
@@ -93,34 +88,86 @@ export function CodeInput({
 }
 
 export function LoginPage() {
+  const auth = useAuth();
   const [step, setStep] = useState<"password" | "totp" | "recovery">("password");
+  const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [recovery, setRecovery] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [params] = useSearchParams();
   const nav = useNavigate();
   const next = params.get("next");
   const dest = next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
-  const finish = useCallback(async () => {
-    await signIn();
-    nav(dest, { replace: true });
-  }, [nav, dest]);
-  useEffect(() => {
-    if (step === "totp" && code.length === 6) void finish();
-  }, [code, step, finish]);
+
+  const submit = async (second: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await signIn(password, second);
+      setPassword("");
+      nav(dest, { replace: true });
+    } catch (e) {
+      const err = e as ApiError;
+      setCode("");
+      setRecovery("");
+      setError(err.unreachable ? "Can't reach the Spudshell agent." : err.message);
+      // The agent does not say which factor was wrong; start over from the password.
+      if (err.status === 401) setStep("password");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (auth.loaded && auth.info && !auth.info.initialised)
+    return (
+      <AuthShell
+        title="Set up this device first"
+        description="Owner credentials are created on the device itself, not in the browser."
+      >
+        <p className="text-[13px]">
+          Run <code className="figures rounded bg-muted px-1.5 py-0.5">spudshell init</code> on{" "}
+          {auth.info.deviceName}. It asks for a password, shows a QR code for your authenticator app, and
+          prints recovery codes once. Then reload this page.
+        </p>
+        <Button variant="outline" onClick={() => window.location.reload()}>
+          Reload
+        </Button>
+      </AuthShell>
+    );
+  if (auth.loaded && auth.unreachable)
+    return (
+      <AuthShell title="Can't reach the agent">
+        <ErrorBanner
+          title="No answer from the Spudshell agent"
+          message="Check that it is running and that you are connected to Tailscale."
+          onRetry={() => window.location.reload()}
+        />
+      </AuthShell>
+    );
 
   if (step === "password")
     return (
-      <AuthShell title="Sign in" description="Owner access to this Spudshell network">
+      <AuthShell title="Sign in" description={`Owner access · ${auth.info?.deviceName ?? "Spudshell"}`}>
+        {error ? <ErrorBanner title="Sign-in failed" message={error} /> : null}
         <form
           className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault();
-            setStep("totp");
+            if (password) setStep("totp");
           }}
         >
           <div className="grid gap-1.5">
             <Label htmlFor="pw">Password</Label>
-            <Input id="pw" type="password" autoComplete="current-password" autoFocus required />
+            <Input
+              id="pw"
+              type="password"
+              autoComplete="current-password"
+              autoFocus
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
           </div>
           <Button type="submit" className="w-full">
             Continue
@@ -132,13 +179,13 @@ export function LoginPage() {
     return (
       <AuthShell
         title="Use a recovery code"
-        description="Enter one of the codes you saved when you set up two-step sign-in."
+        description="Enter one of the codes saved when this device was set up. Each works once."
       >
         <form
           className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault();
-            void finish();
+            void submit(recovery.trim());
           }}
         >
           <div className="grid gap-1.5">
@@ -153,8 +200,8 @@ export function LoginPage() {
               required
             />
           </div>
-          <Button type="submit" className="w-full">
-            Sign in
+          <Button type="submit" className="w-full" disabled={busy}>
+            {busy ? "Signing in…" : "Sign in"}
           </Button>
           <button
             type="button"
@@ -168,9 +215,15 @@ export function LoginPage() {
     );
   return (
     <AuthShell title="Two-step sign-in" description="Enter the 6-digit code from your authenticator app.">
-      <CodeInput value={code} onChange={setCode} />
-      <Button className="w-full" disabled={code.length !== 6} onClick={() => void finish()}>
-        Verify
+      <CodeInput
+        value={code}
+        onChange={(v) => {
+          setCode(v);
+          if (v.length === 6 && !busy) void submit(v);
+        }}
+      />
+      <Button className="w-full" disabled={code.length !== 6 || busy} onClick={() => void submit(code)}>
+        {busy ? "Verifying…" : "Verify"}
       </Button>
       <button
         type="button"
@@ -179,86 +232,6 @@ export function LoginPage() {
       >
         Use a recovery code
       </button>
-    </AuthShell>
-  );
-}
-
-// Documentation-style placeholder values: not a real secret.
-const SAMPLE_SECRET = "JBSWY3DPEHPK3PXP";
-const SAMPLE_CODES = [
-  "a1b2-c3d4",
-  "e5f6-a7b8",
-  "c9d0-e1f2",
-  "a3b4-c5d6",
-  "e7f8-a9b0",
-  "c1d2-e3f4",
-  "a5b6-c7d8",
-  "e9f0-a1b2",
-];
-
-export function EnrollTotpPage() {
-  const [code, setCode] = useState("");
-  const [done, setDone] = useState(false);
-  return (
-    <AuthShell
-      title="Set up two-step sign-in"
-      description="Scan the QR code with an authenticator app, then confirm a code."
-    >
-      {!done ? (
-        <>
-          <div className="mx-auto rounded-md border bg-white p-3">
-            <QRCodeSVG
-              value={`otpauth://totp/Spudshell:owner?secret=${SAMPLE_SECRET}&issuer=Spudshell`}
-              size={160}
-              title="Authenticator QR code (sample)"
-            />
-          </div>
-          <div className="text-center text-[13px] text-muted-foreground">
-            Or enter this key: <span className="figures break-all text-foreground">{SAMPLE_SECRET}</span>
-          </div>
-          <CodeInput value={code} onChange={setCode} label="Confirmation code" />
-          <Button disabled={code.length !== 6} onClick={() => setDone(true)}>
-            Confirm
-          </Button>
-        </>
-      ) : (
-        <>
-          <p className="text-[13px]">Save these recovery codes now. They are shown once.</p>
-          <ul className="figures grid grid-cols-2 gap-2 rounded-md bg-muted p-3 text-[13px]">
-            {SAMPLE_CODES.map((c) => (
-              <li key={c}>{c}</li>
-            ))}
-          </ul>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              className="flex-1"
-              onClick={() => {
-                void navigator.clipboard?.writeText(SAMPLE_CODES.join("\n"));
-                toast.success("Recovery codes copied");
-              }}
-            >
-              <Copy /> Copy
-            </Button>
-            <Button
-              variant="outline"
-              className="flex-1"
-              onClick={() => {
-                const a = document.createElement("a");
-                a.href = URL.createObjectURL(new Blob([SAMPLE_CODES.join("\n")], { type: "text/plain" }));
-                a.download = "spudshell-recovery-codes.txt";
-                a.click();
-                URL.revokeObjectURL(a.href);
-              }}
-            >
-              <Download /> Download
-            </Button>
-          </div>
-          <Button asChild>
-            <Link to="/">Done</Link>
-          </Button>
-        </>
-      )}
     </AuthShell>
   );
 }

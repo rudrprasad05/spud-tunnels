@@ -60,3 +60,14 @@ export function osArch(os: string | null | undefined, arch: string | null | unde
 }
 /** "1.4.0" -> "v1.4.0"; non-numeric builds such as "dev" are left alone. */
 export const versionLabel = (v: string | null | undefined) => (v ? (/^\d/.test(v) ? `v${v}` : v) : null);
+export function formatRate(bytesPerSec: number | null | undefined): string {
+  if (bytesPerSec == null || !Number.isFinite(bytesPerSec)) return "Unavailable";
+  return `${formatBytes(bytesPerSec)}/s`;
+}
+export function formatDuration(seconds: number | null | undefined): string {
+  if (seconds == null || !Number.isFinite(seconds)) return "Unavailable";
+  if (seconds < 60) return `${Math.round(seconds)}s`;
+  return formatUptime(seconds);
+}
+/** Unix seconds -> ms for RelTime and friends. */
+export const fromUnix = (s: number | null | undefined) => (s ? s * 1000 : null);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   DndContext,
   KeyboardSensor,
@@ -19,6 +19,9 @@ import { CSS } from "@dnd-kit/utilities";
 import { toast } from "sonner";
 import {
   Copy,
+  Download,
+  FileJson,
+  Upload,
   GripVertical,
   LayoutDashboard,
   MoreHorizontal,
@@ -58,21 +61,15 @@ import {
 import { Input, Label } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DevicePage } from "@/components/kana/device-page";
-import { DummyBanner } from "@/components/kana/dummy";
-import { EmptyState, Panel } from "@/components/kana/page";
+import { EmptyState, ErrorBanner, LoadingRows, Panel } from "@/components/kana/page";
 import { useDirty } from "@/components/kana/dirty-guard";
-import { CATALOG, widgetDef, type WidgetCtx } from "@/components/kana/widgets";
+import { CATALOG, WidgetBody, widgetDef, type WidgetCtx } from "@/components/kana/widgets";
 import { useCurrentDevice } from "@/hooks/use-device";
-import { useDeviceMetrics, useMetricHistory } from "@/lib/queries";
-import {
-  DEFAULT_LAYOUT,
-  clearLayout,
-  loadLayout,
-  newId,
-  saveLayout,
-  type Layout,
-  type WidgetInstance,
-} from "@/lib/layout-store";
+import { useDeviceMetrics, useLayout, useMetricHistory } from "@/lib/queries";
+import { useQueryClient } from "@tanstack/react-query";
+import * as api from "@/lib/api";
+import type { Layout, WidgetInstance } from "@/lib/api";
+const newId = () => `w-${Math.random().toString(36).slice(2, 9)}`;
 import { cn } from "@/lib/utils";
 
 const GAP = 16;
@@ -180,7 +177,6 @@ function WidgetFrame({
       <Panel
         className="h-full"
         title={w.title ?? def.label}
-        dummy={def.dummy}
         actions={
           editing ? (
             <button
@@ -216,7 +212,7 @@ function WidgetFrame({
         }
         bodyClassName="min-h-[56px]"
       >
-        <def.Body ctx={ctx} />
+        <WidgetBody def={def} ctx={ctx} />
       </Panel>
       {editing ? <ResizeHandle w={w} grid={grid} onChange={onResize} /> : null}
     </div>
@@ -227,20 +223,27 @@ export function DeviceDashboardPage() {
   const { id, device } = useCurrentDevice();
   const metrics = useDeviceMetrics(id);
   const history = useMetricHistory(id, "24h");
-  const saved = useMemo(() => (id ? loadLayout(id) : { layout: DEFAULT_LAYOUT, custom: false }), [id]);
-  const [committed, setCommitted] = useState<Layout>(saved.layout);
-  const [draft, setDraft] = useState<Layout>(saved.layout);
+  const layoutQ = useLayout(id);
+  const qc = useQueryClient();
+  const saved = layoutQ.data;
+  const EMPTY: Layout = { version: 1, widgets: [] };
+  const [committed, setCommitted] = useState<Layout>(EMPTY);
+  const [draft, setDraft] = useState<Layout>(EMPTY);
+  const [revision, setRevision] = useState(0);
   const [editing, setEditing] = useState(false);
-  const [custom, setCustom] = useState(saved.custom);
+  const [custom, setCustom] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [cfg, setCfg] = useState<WidgetInstance | null>(null);
   const [confirm, setConfirm] = useState<"cancel" | "reset" | null>(null);
   const grid = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    if (!saved) return;
     setCommitted(saved.layout);
     setDraft(saved.layout);
     setCustom(saved.custom);
+    setRevision(saved.revision);
     setEditing(false);
   }, [saved]);
   const dirty = editing && JSON.stringify(draft) !== JSON.stringify(committed);
@@ -253,10 +256,25 @@ export function DeviceDashboardPage() {
   const layout = editing ? draft : committed;
 
   if (!id || !device) return <DevicePage>{null}</DevicePage>;
+  if (!saved)
+    return (
+      <DevicePage>
+        {layoutQ.isError ? (
+          <ErrorBanner
+            title="Couldn't load the dashboard layout"
+            message={layoutQ.error.message}
+            onRetry={() => void layoutQ.refetch()}
+          />
+        ) : (
+          <LoadingRows rows={4} />
+        )}
+      </DevicePage>
+    );
+  const defaultLayout = saved.default;
   const ctx: WidgetCtx = {
     device,
-    telemetry: metrics.data ?? device.metrics,
-    telemetryPending: metrics.isPending && !device.metrics,
+    telemetry: metrics.data?.telemetry,
+    telemetryPending: metrics.isPending,
     history: history.data,
     historyPending: history.isPending,
   };
@@ -273,25 +291,59 @@ export function DeviceDashboardPage() {
       ),
     );
   };
-  const save = () => {
-    saveLayout(id, draft);
-    setCommitted(draft);
-    setCustom(true);
-    setEditing(false);
-    toast.success("Dashboard layout saved in this browser");
+  const save = async () => {
+    try {
+      const r = await api.saveLayout(id, draft, revision);
+      setCommitted(draft);
+      setRevision(r.revision);
+      setCustom(true);
+      setEditing(false);
+      void qc.invalidateQueries({ queryKey: ["layout", id] });
+      toast.success("Dashboard layout saved on this device");
+    } catch (e) {
+      const err = e as api.ApiError;
+      if (err.status === 409) {
+        toast.error(err.message, {
+          action: { label: "Reload", onClick: () => void qc.invalidateQueries({ queryKey: ["layout", id] }) },
+        });
+      } else toast.error(`Couldn't save the layout: ${err.message}`);
+    }
   };
   const cancel = () => {
     if (dirty) setConfirm("cancel");
     else setEditing(false);
   };
-  const resetNow = () => {
-    clearLayout(id);
-    const d = structuredClone(DEFAULT_LAYOUT);
-    setDraft(d);
-    setCommitted(d);
-    setCustom(false);
-    setEditing(false);
-    toast.success("Default layout restored");
+  const resetNow = async () => {
+    try {
+      const r = await api.resetLayout(id);
+      setDraft(r.layout);
+      setCommitted(r.layout);
+      setCustom(false);
+      setRevision(0);
+      setEditing(false);
+      void qc.invalidateQueries({ queryKey: ["layout", id] });
+      toast.success("Default layout restored");
+    } catch (e) {
+      toast.error(`Couldn't reset the layout: ${(e as Error).message}`);
+    }
+  };
+  const exportLayout = async () => {
+    const f = await api.exportLayout(id);
+    const url = URL.createObjectURL(new Blob([JSON.stringify(f, null, 2)], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${device.name}-layout.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  const importLayout = async (file: File) => {
+    try {
+      await api.importLayout(id, JSON.parse(await file.text()));
+      void qc.invalidateQueries({ queryKey: ["layout", id] });
+      toast.success("Layout imported");
+    } catch (e) {
+      toast.error(`Couldn't import: ${(e as Error).message}`);
+    }
   };
 
   const actions = editing ? (
@@ -305,25 +357,53 @@ export function DeviceDashboardPage() {
       <Button variant="outline" onClick={cancel}>
         <X /> Cancel
       </Button>
-      <Button onClick={save} disabled={!dirty}>
+      <Button onClick={() => void save()} disabled={!dirty}>
         <Save /> Save
       </Button>
     </>
   ) : (
-    <Button
-      variant="outline"
-      onClick={() => {
-        setDraft(committed);
-        setEditing(true);
-      }}
-    >
-      <Pencil /> Edit dashboard
-    </Button>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" size="icon" aria-label="Layout import and export">
+            <FileJson />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem onSelect={() => void exportLayout()}>
+            <Download /> Export layout
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => fileRef.current?.click()}>
+            <Upload /> Import layout…
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Button
+        variant="outline"
+        onClick={() => {
+          setDraft(committed);
+          setEditing(true);
+        }}
+      >
+        <Pencil /> Edit dashboard
+      </Button>
+    </>
   );
 
   return (
     <DevicePage wide actions={actions}>
-      <DummyBanner>layout is saved in this browser only until the device stores it</DummyBanner>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="application/json"
+        className="sr-only"
+        aria-label="Import layout file"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void importLayout(f);
+          e.target.value = "";
+        }}
+      />
       {layout.widgets.length === 0 ? (
         <EmptyState
           icon={<LayoutDashboard />}
@@ -340,7 +420,7 @@ export function DeviceDashboardPage() {
               >
                 <Plus /> Add widget
               </Button>
-              <Button variant="outline" onClick={resetNow}>
+              <Button variant="outline" onClick={() => void resetNow()}>
                 Use default layout
               </Button>
             </div>
@@ -412,12 +492,7 @@ export function DeviceDashboardPage() {
                     <c.icon className="size-5" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block font-semibold">
-                      {c.label}
-                      {c.dummy ? (
-                        <span className="ml-2 text-[11px] font-bold text-muted-foreground">SAMPLE</span>
-                      ) : null}
-                    </span>
+                    <span className="block font-semibold">{c.label}</span>
                     <span className="block text-xs text-muted-foreground">{c.description}</span>
                   </span>
                 </button>
@@ -509,7 +584,7 @@ export function DeviceDashboardPage() {
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
-                if (confirm === "reset") resetNow();
+                if (confirm === "reset") void resetNow();
                 else {
                   setDraft(committed);
                   setEditing(false);

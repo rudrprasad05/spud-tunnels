@@ -1,6 +1,6 @@
 import { Navigate, Outlet, createBrowserRouter, redirect, useLocation, useParams } from "react-router";
 import { AppShell } from "@/components/shell/app-shell";
-import { getSession, requiresLogin } from "@/lib/auth";
+import { getAuth, isAuthenticated, loadSession } from "@/lib/auth";
 import { FleetOverviewPage } from "@/pages/fleet-overview";
 import { DeviceDashboardPage } from "@/pages/device-dashboard";
 import { DeviceMetricsPage } from "@/pages/device-metrics";
@@ -13,15 +13,21 @@ import { DeviceLinksPage } from "@/pages/device-links";
 import { DeviceDiagnosticsPage } from "@/pages/device-diagnostics";
 import { DeviceSettingsPage } from "@/pages/device-settings";
 import { FleetAlertsPage, FleetSettingsPage, FleetUpdatesPage } from "@/pages/fleet-pages";
-import { EnrollTotpPage, LoginPage } from "@/pages/auth-pages";
+import { LoginPage } from "@/pages/auth-pages";
 import { NotFoundPage } from "@/pages/not-found";
 
-/** Gate in one place: flipping GATING_ENABLED in lib/auth.ts turns it on without touching pages. */
-function guard({ request }: { request: Request }) {
-  if (requiresLogin(getSession())) {
+/** Gate in one place: every app route needs an authenticated session. */
+async function guard({ request }: { request: Request }) {
+  const st = getAuth().loaded ? getAuth() : await loadSession();
+  if (!isAuthenticated(st)) {
     const u = new URL(request.url);
     throw redirect(`/login?next=${encodeURIComponent(u.pathname + u.search)}`);
   }
+  return null;
+}
+async function loginLoader() {
+  const st = await loadSession();
+  if (isAuthenticated(st)) throw redirect("/");
   return null;
 }
 
@@ -33,8 +39,7 @@ const LegacyDevice = () => {
 };
 
 export const router = createBrowserRouter([
-  { path: "/login", element: <LoginPage /> },
-  { path: "/enroll-totp", element: <EnrollTotpPage /> },
+  { path: "/login", loader: loginLoader, element: <LoginPage /> },
   {
     loader: guard,
     element: <AppShell />,

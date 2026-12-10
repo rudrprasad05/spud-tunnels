@@ -171,7 +171,7 @@ func (s *Server) devCheckRun(w http.ResponseWriter, r *http.Request) {
 // WidgetTypes is the fixed catalog compiled into the agent (WID-002).
 var WidgetTypes = []string{
 	"cpu-now", "memory-now", "storage-now", "uptime", "temperature", "cpu-chart", "memory-chart", "storage-chart", "network", "logs-tail",
-	"docker-summary", "checks-summary", "services-status", "updates-summary", "alerts-summary", "links", "uptime-history", "reboot",
+	"docker-summary", "checks-summary", "updates-summary", "alerts-summary", "links", "uptime-history",
 	"processes", "disk-health", "storage-forecast", "throughput", "ports", "battery", "failed-units", "timers", "security-events", "notes", "load-pressure",
 }
 

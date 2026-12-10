@@ -1,49 +1,48 @@
 import { Link } from "react-router";
 import { Bell } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { DummyBanner } from "@/components/kana/dummy";
 import { ToneBadge } from "@/components/kana/status";
 import { RelTime } from "@/components/kana/time";
-import { getAlerts } from "@/lib/api";
-import { useFixture } from "@/lib/queries";
+import { useFleetIncidents } from "@/lib/queries";
+import { devicePath } from "@/lib/nav";
 
 export function AlertsBell() {
-  const { data } = useFixture(["alerts"], getAlerts);
-  const active = (data ?? []).filter((a) => !a.muted);
+  const { firing } = useFleetIncidents();
   return (
     <Popover>
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label={`Alerts: ${active.length} active`}
+          aria-label={`Alerts: ${firing.length} active`}
           className="relative grid size-10 place-items-center rounded-md hover:bg-muted"
         >
           <Bell className="size-[18px]" aria-hidden />
-          {active.length > 0 ? (
+          {firing.length > 0 ? (
             <span className="figures absolute right-1 top-1 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground">
-              {active.length}
+              {firing.length}
             </span>
           ) : null}
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80">
         <div className="flex flex-col gap-2 p-3">
-          <DummyBanner />
-          {active.length === 0 ? (
+          {firing.length === 0 ? (
             <p className="py-3 text-center text-[13px] text-muted-foreground">No active alerts.</p>
           ) : null}
-          <ul className="flex flex-col gap-2">
-            {active.map((a) => (
-              <li key={a.id} className="rounded-md border p-2.5">
+          <ul className="flex max-h-80 flex-col gap-2 overflow-y-auto">
+            {firing.slice(0, 20).map((a) => (
+              <li key={`${a.deviceId}-${a.id}`} className="rounded-md border p-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[13px] font-semibold">{a.deviceName}</span>
+                  <Link to={devicePath(a.deviceId)} className="text-[13px] font-semibold hover:underline">
+                    {a.deviceName}
+                  </Link>
                   <ToneBadge tone={a.severity === "critical" ? "destructive" : "warning"}>
                     {a.severity === "critical" ? "Critical" : "Warning"}
                   </ToneBadge>
                 </div>
                 <p className="text-xs text-muted-foreground">{a.message}</p>
                 <p className="text-[11px] text-muted-foreground">
-                  since <RelTime value={a.since} />
+                  since <RelTime value={a.since * 1000} />
                 </p>
               </li>
             ))}

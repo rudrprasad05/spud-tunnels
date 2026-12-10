@@ -3,20 +3,22 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { Boxes } from "lucide-react";
 import { DataTable } from "@/components/kana/data-table";
 import { DevicePage } from "@/components/kana/device-page";
-import { DummyZone } from "@/components/kana/dummy";
-import { LoadingRows } from "@/components/kana/page";
+import { EmptyState } from "@/components/kana/page";
+import { CollectionGate, QueryBoundary } from "@/components/kana/collection";
 import { SpecList } from "@/components/kana/spec";
 import { ToneBadge } from "@/components/kana/status";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useCurrentDevice } from "@/hooks/use-device";
-import { getDockerContainers, type DockerContainer } from "@/lib/api";
+import type { DockerContainer } from "@/lib/api";
 import { formatBytes } from "@/lib/format";
-import { useFixture } from "@/lib/queries";
+import { useDocker } from "@/lib/queries";
 import { stateTone } from "@/lib/status";
+
+const fmtPct = (v: number | null) => (v == null ? "—" : `${v.toFixed(1)}%`);
 
 export function DeviceDockerPage() {
   const { id } = useCurrentDevice();
-  const q = useFixture(["docker", id ?? ""], () => getDockerContainers(id ?? ""));
+  const q = useDocker(id);
   const [sel, setSel] = useState<DockerContainer | null>(null);
   const columns = useMemo(
     () =>
@@ -48,59 +50,73 @@ export function DeviceDockerPage() {
           id: "cpu",
           accessorFn: (c) => c.cpuPercent,
           header: "CPU",
-          cell: ({ getValue }) => <span className="figures">{(getValue() as number).toFixed(1)}%</span>,
+          cell: ({ getValue }) => <span className="figures">{fmtPct(getValue() as number | null)}</span>,
         },
         {
           id: "mem",
           accessorFn: (c) => c.memoryBytes,
           header: "Memory",
-          cell: ({ getValue }) => <span className="figures">{formatBytes(getValue() as number)}</span>,
+          cell: ({ getValue }) => <span className="figures">{formatBytes(getValue() as number | null)}</span>,
         },
       ] as ColumnDef<DockerContainer, unknown>[],
     [],
   );
   return (
     <DevicePage wide>
-      <DummyZone note="Docker data comes from a collector that isn't wired up yet.">
-        {q.isPending ? (
-          <LoadingRows />
-        ) : (
-          <DataTable
-            label="Containers"
-            columns={columns}
-            data={q.data ?? []}
-            getRowId={(c) => c.id}
-            searchText={(c) => `${c.name} ${c.image}`}
-            searchPlaceholder="Search containers…"
-            filters={[
-              {
-                key: "state",
-                label: "State",
-                options: ["running", "exited", "restarting", "unhealthy"].map((s) => ({
-                  value: s,
-                  label: s,
-                })),
-                match: (c, v) => c.state === v,
-              },
-            ]}
-            onRowClick={setSel}
-            onRefresh={() => void q.refetch()}
-            refreshing={q.isFetching}
-            renderCard={(c) => (
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold">{c.name}</span>
-                  <ToneBadge tone={stateTone(c.state)}>{c.state}</ToneBadge>
-                </div>
-                <span className="figures text-xs text-muted-foreground">{c.image}</span>
-                <span className="figures text-xs">
-                  CPU {c.cpuPercent.toFixed(1)}% · {formatBytes(c.memoryBytes)}
-                </span>
-              </div>
+      <QueryBoundary query={q}>
+        {(r) => (
+          <CollectionGate
+            deviceId={id ?? ""}
+            collection={r.collection}
+            title="Docker"
+            optIn="Docker"
+            hasData={!!r.docker}
+          >
+            {r.docker && !r.docker.available ? (
+              <EmptyState
+                icon={<Boxes />}
+                title="Docker isn't reachable"
+                description={r.docker.reason ?? "The helper could not reach the Docker engine."}
+              />
+            ) : (
+              <DataTable
+                label="Containers"
+                columns={columns}
+                data={r.docker?.containers ?? []}
+                getRowId={(c) => c.id}
+                searchText={(c) => `${c.name} ${c.image}`}
+                searchPlaceholder="Search containers…"
+                filters={[
+                  {
+                    key: "state",
+                    label: "State",
+                    options: ["running", "exited", "restarting", "paused", "created", "dead"].map((s) => ({
+                      value: s,
+                      label: s,
+                    })),
+                    match: (c, v) => c.state === v,
+                  },
+                ]}
+                onRowClick={setSel}
+                onRefresh={() => void q.refetch()}
+                refreshing={q.isFetching}
+                renderCard={(c) => (
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold">{c.name}</span>
+                      <ToneBadge tone={stateTone(c.state)}>{c.state}</ToneBadge>
+                    </div>
+                    <span className="figures text-xs text-muted-foreground">{c.image}</span>
+                    <span className="figures text-xs">
+                      CPU {fmtPct(c.cpuPercent)} · {formatBytes(c.memoryBytes)}
+                    </span>
+                  </div>
+                )}
+              />
             )}
-          />
+          </CollectionGate>
         )}
-      </DummyZone>
+      </QueryBoundary>
       <Sheet
         open={!!sel}
         onOpenChange={(o) => {
@@ -122,7 +138,8 @@ export function DeviceDockerPage() {
                     ["State", sel.state],
                     ["Restarts", String(sel.restartCount)],
                     ["Ports", sel.ports.join(", ") || "none"],
-                    ["CPU", `${sel.cpuPercent.toFixed(1)}%`],
+                    ["Health", sel.health ?? "no health check"],
+                    ["CPU", fmtPct(sel.cpuPercent)],
                     ["Memory", formatBytes(sel.memoryBytes)],
                   ]}
                 />

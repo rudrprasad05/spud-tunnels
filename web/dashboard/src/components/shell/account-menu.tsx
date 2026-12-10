@@ -7,11 +7,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Initials } from "@/components/kana/initials";
-import { useHubName } from "@/hooks/use-hub";
+import { useAuth } from "@/lib/auth";
 import { signOut } from "@/lib/auth";
 
 export function AccountMenu() {
-  const hub = useHubName();
+  const hub = useAuth().info?.deviceName ?? "this device";
   const nav = useNavigate();
   return (
     <DropdownMenu>

@@ -5,7 +5,7 @@ import { DeviceSwitcher } from "@/components/shell/device-switcher";
 import { AccountMenu } from "@/components/shell/account-menu";
 import { useDeviceId } from "@/hooks/use-device";
 import { useDevices } from "@/lib/queries";
-import { DEVICE_PAGES, FLEET_PAGES, devicePath, getLastDevice } from "@/lib/nav";
+import { DEVICE_GROUPS, DEVICE_PAGES, FLEET_PAGES, devicePath, getLastDevice } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 
 const item = ({ isActive }: { isActive: boolean }) =>
@@ -40,29 +40,31 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
             )}
           </NavLink>
         </div>
-        <div className="flex flex-col gap-0.5">
-          <div className="eyebrow px-3 pb-1 text-muted-foreground">Device</div>
-          {fallback ? (
-            DEVICE_PAGES.map((p) => (
-              <NavLink
-                key={p.slug}
-                to={devicePath(fallback, p.slug)}
-                onClick={onNavigate}
-                className={(s) => item({ isActive: s.isActive && !!id })}
-              >
-                {({ isActive }) => (
-                  <>
-                    <Bar active={isActive && !!id} />
-                    <p.icon className="size-4" aria-hidden />
-                    {p.label}
-                  </>
-                )}
-              </NavLink>
-            ))
-          ) : (
-            <p className="px-3 text-xs text-muted-foreground">No devices yet.</p>
-          )}
-        </div>
+        {DEVICE_GROUPS.map((g) => (
+          <div key={g} className="flex flex-col gap-0.5">
+            <div className="eyebrow px-3 pb-1 text-muted-foreground">{g === "Overview" ? "Device" : g}</div>
+            {fallback ? (
+              DEVICE_PAGES.filter((p) => p.group === g).map((p) => (
+                <NavLink
+                  key={p.slug}
+                  to={devicePath(fallback, p.slug)}
+                  onClick={onNavigate}
+                  className={(s) => item({ isActive: s.isActive && !!id })}
+                >
+                  {({ isActive }) => (
+                    <>
+                      <Bar active={isActive && !!id} />
+                      <p.icon className="size-4" aria-hidden />
+                      {p.label}
+                    </>
+                  )}
+                </NavLink>
+              ))
+            ) : g === "Overview" ? (
+              <p className="px-3 text-xs text-muted-foreground">No devices yet.</p>
+            ) : null}
+          </div>
+        ))}
         <div className="flex flex-col gap-0.5">
           <div className="eyebrow px-3 pb-1 text-muted-foreground">Fleet</div>
           {FLEET_PAGES.map((p) => (
