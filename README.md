@@ -35,26 +35,14 @@ Spudshell's own encrypted peer-to-peer network is deferred to Phase 2.
 | [docs/prompts/rebuild-management-ui.md](docs/prompts/rebuild-management-ui.md) | Brief for rebuilding the UI on the Kana-derived design system |
 | [docs/archive/v0.1/](docs/archive/v0.1/ARCHIVE.md) | Previous (v0.1) documentation |
 
-## First run (v0.1 prototype)
+## First run
 
 ```bash
 make setup
-make db-up
-make migrate-up
-make db-check
-make dev
+make dev          # two local agents + dashboard dev server; see docs/development.md
 ```
 
-`make setup` creates `.env` from `.env.example` only when `.env` is absent. It never overwrites that file. `DATABASE_URL` is the API connection string; Compose uses `POSTGRES_*` to initialize its database, so those values must match for local development. Changing initializer credentials does not change an existing named-volume database.
-
-To run without PostgreSQL:
-
-```bash
-make setup
-DATABASE_ENABLED=false make dev
-```
-
-The API remains explicit about this mode: readiness returns HTTP 200 with `database=disabled`. An enabled but unavailable database is a startup failure; it is never silently disabled.
+Production: install with `scripts/install-release.sh`, then on the first device `spudshell init` (password, authenticator QR, recovery codes), start `spudshell-agent`, and open `https://<device>.<tailnet>.ts.net:7443`. Add another device with `spudshell pair` on the first and `spudshell join <address>` on the new one. Nothing is collected about a device until you turn a source on in its Settings.
 
 ## Layout
 

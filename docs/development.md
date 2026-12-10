@@ -5,11 +5,17 @@
 
 ## 1. Current state of the repository
 
-The code still implements the **v0.1 prototype**: a WireGuard data plane, a coordination service, and a management API backed by PostgreSQL. The commands in the root [README](../README.md) (`make db-up`, `make migrate-up`, `make dev`, and so on) still work for that code. [architecture.md §9](architecture.md#9-current-codebase-vs-phase-1) lists which parts Phase 1 reuses, reworks, freezes for Phase 2, or retires.
+Phase 1 is implemented: per-device agent, privileged helper, CLI and React dashboard (see [architecture.md §9](architecture.md#9-codebase-map-phase-1-implemented)). The v0.1 WireGuard, coordination and control-server code lives under `phase2/` and is frozen; PostgreSQL is removed.
 
-Until the Phase 1 rework lands:
-- **Phase 2 code:** don't extend the WireGuard, coordination or PostgreSQL code. It is frozen as Phase 2 reference.
-- **New Phase 1 work:** target the per-device agent with local SQLite storage, not the control plane or PostgreSQL.
+| Command | Does |
+| --- | --- |
+| `make setup` | Install dashboard dependencies |
+| `make dev` | Two real agents on loopback (state in `.dev/`, ports 7443 and 7444, paired automatically) plus the Vite dev server. Owner password and TOTP secret go to `.dev/init-a.txt` |
+| `make lint` / `make test` | `go vet` + `tsc` + `eslint` / Go tests (no root or Docker needed) |
+| `make build` | Builds the dashboard, embeds it, and builds `bin/spudshell-agent` (release tag), `bin/spudshell-helper`, `bin/spudshell` |
+| `make test-integration` | Root, systemd, Docker and SMART tests; **not implemented yet** |
+
+Dev tips: run the helper as a normal user with `-uid $(id -u) -dry-run` so reboot and restart are logged, never performed. Never reboot or restart units on a development machine.
 
 ## 2. Phase 1 development workflow (target)
 

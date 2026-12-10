@@ -195,23 +195,21 @@ The release signing and publishing procedure is in [release-process.md](release-
 - **Daily cap:** each sender counts its own sends and shares the count in heartbeats, so the fleet-wide cap is coordinated on a best-effort basis.
 - **Delivery:** through Resend's HTTPS API, behind a small `Notifier` interface so other providers can be added later (ALR-001). Failed sends are retried with backoff and surfaced in the UI.
 
-## 9. Current codebase vs Phase 1
+## 9. Codebase map (Phase 1 implemented)
 
-The repository was built against SRS v0.1. Phase 1 reuses what fits and retires what conflicts with v0.2.
-
-| Area | Current code | Phase 1 decision |
+| Area | Where | Notes |
 | --- | --- | --- |
-| Metric collection | `internal/management/metrics.go` (Linux `/proc`, `/sys`) | **Reuse.** Add the macOS collector, per-source opt-in, and storage in local SQLite |
-| Log collection | `internal/management/logs.go` (bounded journalctl and file reads) | **Reuse and extend.** Add Docker logs through the helper and configured app files; final sources depend on SRS OI-1 |
-| Reboot | `internal/management/actions.go`, queued through the control plane and executed by the agent | **Rework.** Hub → target over `/peer/v1`, executed by the helper. No control-plane queue |
-| Telemetry storage | PostgreSQL (`internal/database`, `migrations/`, `compose.yaml`) written by the control plane | **Retire.** Conflicts with "no central store". Replace with per-device SQLite |
-| Management HTTP API | `internal/httpapi/management.go`, bearer token | **Rework** into the hub/proxy API with password + TOTP sessions and mTLS peers |
-| Dashboard | `web/dashboard` SvelteKit static build (chart.js, hand-written CSS) | **Replace** with a React + Vite static app that follows [ui-design.md](ui-design.md) (Kana design system), embedded into the agent binary |
-| Identity and keys | `internal/network/state.go` (Ed25519 device and owner keys, `identity.json`) | **Partly reuse** for device keys and atomic state writes. Owner-signed membership moves to Phase 2 |
-| WireGuard data plane | `internal/network/linux_tunnel.go`, `runtime.go`, `cmd/agent` sync loop | **Freeze** as Phase 2 code. Not built into Phase 1 releases |
-| Coordination service | `cmd/control`, `internal/coordination` | **Freeze** as Phase 2 code |
-| Installer | `scripts/install-release.sh` (checksum only, requires `wg`) | **Rewrite** to verify signatures (SUP-009), drop the WireGuard dependency, install the helper, and support macOS |
-| CLI | `cmd/spudshell` (`network init`, `invite`, `join`, `device`, `doctor`) | **Rework:** `init`, `pair`, `join`, `device rename/remove`, `auth reset`, `update`, `status`, `doctor`, `uninstall` |
-| CI | None (see `.github/WORKFLOW.md`) | **Add:** checks, tests, cross-builds, provenance, draft releases |
+| Agent (unprivileged) | `cmd/spudshell-agent`, `internal/app` | Listens only on Tailscale addresses, port 7443. `SPUDSHELL_DEV_INSECURE_LISTEN=1` binds one loopback address and is refused in `-tags release` builds. Embeds the dashboard (`internal/webui`). |
+| Privileged helper | `cmd/spudshell-helper`, `internal/helper` | Unix socket, newline-delimited JSON `v1`, typed ops only: `system.reboot`, `systemd.restart` (root-owned allowlist; Spudshell and Tailscale units refused), `docker.query` (GET only, env stripped), `disk.health`, `read.auth_events`, `read.sockets`. `--dry-run` logs instead of acting. |
+| CLI | `cmd/spudshell` | `init`, `pair`, `join`, `device list/rename/remove`, `auth reset`, `actions allow-restart/deny-restart/list`, `status`, `doctor`, `logs`. Owner credentials are created here, never in the browser. |
+| State | `internal/statedir`, `internal/store`, `internal/identity` | One state-directory resolver for every binary; SQLite (WAL, pure Go) with embedded migrations; permanent UUID + Ed25519 identity. |
+| Fleet | `internal/fleet`, `internal/records`, `internal/transport` | `PeerTransport` interface (only `tailscale` exists); typed endpoints; signed, Lamport-versioned records with room for an owner signature; pairing with a 70-bit single-use code; 30 s heartbeats; outage observation. |
+| API | `internal/api` | `/api/v1` (owner, session + CSRF), `/peer/v1` (mTLS, pinned keys), device-addressed `/api/v1/devices/{id}/…`; the hub serves its own device locally or proxies with the same handlers using a signed 30 s assertion. |
+| Collectors | `internal/collectors`, `internal/settings` | Plugins reporting supported / unsupported / disabled / error; all off until opted in; per-source purge on disable (keep or delete). Rollups, retention, quota and storage forecast in `history.go`. |
+| Alerts, updates | `internal/alerts`, `internal/updates` | Device-local evaluation and incidents (delivery is not built). Update status from GitHub Releases; Install is shown as unavailable. |
+| Dashboard | `web/dashboard` | React + Vite; `src/lib/api.ts` is the only backend module. Fleet Settings (alert delivery, update policy) is the only sample-data area. |
+| Frozen v0.1 / Phase 2 | `phase2/` | WireGuard, coordination and the v0.1 control server. Compiles and is tested, not built into releases. PostgreSQL is removed. |
 
-The exact Go package layout for Phase 1 is an implementation decision. Keep Phase 2 code compiling, but out of Phase 1 release artifacts, until Phase 2 starts.
+### Known gaps
+
+macOS collectors are not implemented (they report *unsupported*). The fleet-overview layout (WID-005), alert delivery, the update installer and owner-signed membership are not built.
