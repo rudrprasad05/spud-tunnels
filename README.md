@@ -1,21 +1,41 @@
 # Spudshell
 
-Spudshell is a Linux peer-networking MVP for one owner and a small enrolled
-fleet. It provides durable device/owner identity, signed membership,
-single-use invitations, a minimal coordination service, stable private names
-and addresses, a CLI, and a networking status view. Management telemetry,
-remote actions, Docker monitoring, and multi-user features remain outside this
-scope.
+Spudshell is an open-source, self-hosted management plane for one owner's
+small fleet (up to 10 Linux and macOS devices). It shows every device's metrics,
+logs, Docker status, services, OS updates and health in one private,
+phone-friendly UI that you can open on any of your devices. It emails you when
+something needs attention, and it keeps itself updated with signed,
+automatically rolled-back releases.
 
-The networking workflow and deployment notes are in
-[docs/networking-runbook.md](docs/networking-runbook.md), with protocol choices
-in [docs/architecture.md](docs/architecture.md).
+**Phase 1** (current target) runs over your existing Tailscale tailnet.
+Spudshell's own encrypted peer-to-peer network is deferred to Phase 2.
 
-The device management portal is documented in
-[docs/management-runbook.md](docs/management-runbook.md). It is intentionally
-separate from the networking data plane.
+> **Status:** the requirements and docs are at SRS v0.2. The code in this
+> repository still implements the v0.1 prototype (WireGuard data plane,
+> coordination service and a PostgreSQL-backed management API). The developer
+> commands below describe that prototype. See
+> [docs/architecture.md §9](docs/architecture.md#9-current-codebase-vs-phase-1)
+> for what Phase 1 reuses, reworks or retires.
 
-## First run
+## Documentation
+
+| Document | Purpose |
+| --- | --- |
+| [docs/SRS.md](docs/SRS.md) | Requirements (v0.2), the source of truth |
+| [docs/architecture.md](docs/architecture.md) | Phase 1 design and current-code mapping |
+| [docs/ui-design.md](docs/ui-design.md) | UI design system (derived from Kana) and frontend stack |
+| [docs/management-runbook.md](docs/management-runbook.md) | Operator workflow: install, pair, use, alerts, updates |
+| [docs/networking-runbook.md](docs/networking-runbook.md) | Tailscale prerequisites and checks |
+| [docs/release-process.md](docs/release-process.md) | Offline-signed release procedure |
+| [docs/security-model.md](docs/security-model.md) | What is protected and what is trusted |
+| [docs/development.md](docs/development.md) | Developer notes |
+| [docs/prompts/device-management-live.md](docs/prompts/device-management-live.md) | Brief for live device management on the Phase 1 agent, plus device insights (run first) |
+| [docs/prompts/complete-phase1-management.md](docs/prompts/complete-phase1-management.md) | Brief for completing Phase 1: a fully working management plane |
+| [docs/prompts/build-management-phase1.md](docs/prompts/build-management-phase1.md) | Earlier Phase 1 brief (superseded) |
+| [docs/prompts/rebuild-management-ui.md](docs/prompts/rebuild-management-ui.md) | Brief for rebuilding the UI on the Kana-derived design system |
+| [docs/archive/v0.1/](docs/archive/v0.1/ARCHIVE.md) | Previous (v0.1) documentation |
+
+## First run (v0.1 prototype)
 
 ```bash
 make setup
@@ -44,7 +64,7 @@ cmd/agent/        minimal signal-aware agent
 cmd/spudshell/    version, doctor, and db-check CLI
 internal/         config, database, HTTP API, and agent packages
 migrations/       reversible Goose migrations
-web/dashboard/    SvelteKit + TypeScript static dashboard
+web/dashboard/    React 19 + Vite + TypeScript static dashboard (see docs/ui-design.md)
 scripts/          safe dotenv loading and process helpers
 compose.yaml      local PostgreSQL service
 ```
@@ -97,7 +117,7 @@ make clean            remove generated binaries and frontend build output
 - `GET /health/ready` pings PostgreSQL with a one-second bound when enabled and returns 503 when unavailable.
 - `GET /api/v1/system/info` returns non-sensitive build and environment metadata.
 
-The dashboard uses relative browser requests to `/api/v1/system/info` and `/health/ready`. Vite proxies them to `DASHBOARD_API_PROXY_TARGET` during development. That setting is tooling-only; database credentials are never exposed to browser code. The static build is emitted under `web/dashboard/build/` and does not contact the API during build.
+The dashboard (React 19, Vite, Tailwind CSS 4) uses relative browser requests to `/api/v1/system/info`, `/api/v1/devices` and the per-device metrics, history, logs and reboot endpoints. Vite proxies them to `DASHBOARD_API_PROXY_TARGET` during development. That setting is tooling-only; database credentials are never exposed to browser code. The static build is emitted under `web/dashboard/build/` (`index.html` doubles as the SPA fallback) and does not contact the API during build. Fonts are bundled from npm packages; the UI makes no third-party requests. Development works without `SPUDSHELL_MANAGEMENT_TOKEN`, because the API accepts loopback requests when `APP_ENV=development`; the browser never stores tokens or secrets. Dashboard npm scripts: `dev`, `build`, `check` (type-check and lint), `format`.
 
 Go binaries are emitted under `bin/`.
 
@@ -105,7 +125,7 @@ Go binaries are emitted under `bin/`.
 
 If ports 8080, 5173, or 5432 are occupied, change the corresponding values in `.env` or the process environment. If Docker is unavailable, use `DATABASE_ENABLED=false` for the API/dashboard flow. If a database startup check fails, verify PostgreSQL health and that `DATABASE_URL` matches `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_PORT`.
 
-## Networking commands
+## Networking commands (v0.1 prototype, Phase 2 reference)
 
 ```text
 spudshell network init --name spud --device-name fedora --control https://control.example

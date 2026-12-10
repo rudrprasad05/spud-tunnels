@@ -1,0 +1,63 @@
+{
+  "items": [
+    {
+      "id": "u1",
+      "name": "spudshell-agent",
+      "current": "1.4.0",
+      "available": "1.5.0",
+      "kind": "agent",
+      "status": "pending",
+      "rebootRequired": false
+    },
+    {
+      "id": "u2",
+      "name": "linux-image",
+      "current": "6.18.8",
+      "available": "6.18.11",
+      "kind": "package",
+      "status": "pending",
+      "rebootRequired": true
+    },
+    {
+      "id": "u3",
+      "name": "openssl",
+      "current": "3.5.1",
+      "available": "3.5.2",
+      "kind": "package",
+      "status": "pending",
+      "rebootRequired": false
+    },
+    {
+      "id": "u4",
+      "name": "libexample",
+      "current": "2.0.1",
+      "available": "2.0.2",
+      "kind": "package",
+      "status": "failed",
+      "rebootRequired": false
+    }
+  ],
+  "fleet": [
+    {
+      "deviceName": "pi-home",
+      "current": "1.4.0",
+      "target": "1.5.0",
+      "state": "pending",
+      "lastChecked": "2026-12-10T09:30:00Z"
+    },
+    {
+      "deviceName": "nas",
+      "current": "1.5.0",
+      "target": "1.5.0",
+      "state": "up-to-date",
+      "lastChecked": "2026-12-10T09:31:00Z"
+    },
+    {
+      "deviceName": "macbook",
+      "current": "1.4.0",
+      "target": "1.5.0",
+      "state": "failed",
+      "lastChecked": "2026-12-09T21:00:00Z"
+    }
+  ]
+}

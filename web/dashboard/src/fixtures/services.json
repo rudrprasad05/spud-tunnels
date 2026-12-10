@@ -1,0 +1,44 @@
+{
+  "services": [
+    {
+      "id": "s1",
+      "name": "ssh.service",
+      "kind": "systemd",
+      "state": "active",
+      "detail": "running since boot",
+      "lastChecked": "2026-12-10T09:58:00Z"
+    },
+    {
+      "id": "s2",
+      "name": "spudshell-agent.service",
+      "kind": "systemd",
+      "state": "active",
+      "detail": "running",
+      "lastChecked": "2026-12-10T09:58:00Z"
+    },
+    {
+      "id": "s3",
+      "name": "backup.timer",
+      "kind": "systemd",
+      "state": "failed",
+      "detail": "last run exited with status 1",
+      "lastChecked": "2026-12-10T09:58:00Z"
+    },
+    {
+      "id": "c1",
+      "name": "HTTPS on :8096",
+      "kind": "check",
+      "state": "passing",
+      "detail": "200 in 41 ms",
+      "lastChecked": "2026-12-10T09:59:00Z"
+    },
+    {
+      "id": "c2",
+      "name": "DNS on :53",
+      "kind": "check",
+      "state": "failing",
+      "detail": "timeout after 2 s",
+      "lastChecked": "2026-12-10T09:59:00Z"
+    }
+  ]
+}

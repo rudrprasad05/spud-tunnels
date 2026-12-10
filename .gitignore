@@ -11,7 +11,7 @@ bin/
 *.test
 coverage.out
 
-# Node / SvelteKit
+# Node / dashboard
 web/dashboard/node_modules/
 web/dashboard/.svelte-kit/
 web/dashboard/build/

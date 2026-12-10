@@ -1,0 +1,1 @@
+This repository was scaffolded by an automated assistant. CI and workflows are not yet configured. Add workflows to run `make check` and `make test` on pull requests.

@@ -1,0 +1,157 @@
+@import "tailwindcss";
+@import "@fontsource-variable/fraunces";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+
+/* Design tokens: the only place raw colour values are allowed (docs/ui-design.md §1.1). */
+@theme {
+  --color-background: #fbf8f3;
+  --color-foreground: #1c1917;
+  --color-card: #ffffff;
+  --color-card-foreground: #1c1917;
+  --color-popover: #ffffff;
+  --color-popover-foreground: #1c1917;
+  --color-primary: #b5452a;
+  --color-primary-foreground: #ffffff;
+  --color-secondary: #f4eee4;
+  --color-secondary-foreground: #1c1917;
+  --color-muted: #f4eee4;
+  --color-muted-foreground: #78716c;
+  --color-accent: #fbede7;
+  --color-accent-foreground: #8f3520;
+  --color-destructive: #b91c1c;
+  --color-destructive-soft: #fdecec;
+  --color-destructive-foreground: #ffffff;
+  --color-success: #4d7c0f;
+  --color-success-soft: #eef6e0;
+  --color-warning: #a16207;
+  --color-warning-soft: #fdf3dc;
+  --color-border: #e8e0d2;
+  --color-input: #e8e0d2;
+  --color-ring: #b5452a;
+  --color-crust: #eadfcf;
+  --color-crust-line: #c9b99a;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-2xl: 22px;
+
+  --font-display: "Fraunces Variable", Georgia, serif;
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+
+  --spacing-sidebar: 232px;
+  --spacing-topbar: 56px;
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 22px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    text-wrap: balance;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+  button,
+  [role="button"],
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+@layer utilities {
+  .container-page {
+    width: 100%;
+    max-width: 1040px;
+    margin-inline: auto;
+    padding: 32px 16px 48px;
+  }
+  .container-page.wide {
+    max-width: 1280px;
+  }
+  @media (min-width: 768px) {
+    .container-page {
+      padding-inline: 32px;
+    }
+  }
+  .eyebrow {
+    font-size: 10.5px;
+    line-height: 14px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .figures {
+    font-family: var(--font-mono);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  /* Dotted leader between a key and its value: Kernel ······ 6.18.8 */
+  .leader {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .leader::before {
+    content: "";
+    order: 1;
+    flex: 1;
+    min-width: 16px;
+    border-bottom: 2px dotted var(--color-crust-line);
+    transform: translateY(-3px);
+  }
+  .leader > :first-child {
+    order: 0;
+  }
+  .leader > :last-child {
+    order: 2;
+  }
+  .touch {
+    min-height: 40px;
+    min-width: 40px;
+  }
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.pulse-dot {
+  animation: pulse-dot 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

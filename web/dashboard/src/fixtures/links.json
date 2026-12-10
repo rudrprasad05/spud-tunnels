@@ -1,0 +1,7 @@
+{
+  "links": [
+    { "id": "l1", "label": "Media server", "scheme": "http", "port": 8096, "path": "/" },
+    { "id": "l2", "label": "DNS admin", "scheme": "http", "port": 8081, "path": "/admin" },
+    { "id": "l3", "label": "Backups", "scheme": "https", "port": 8443, "path": "/backups" }
+  ]
+}
