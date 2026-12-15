@@ -1,11 +1,11 @@
 # Changelog
 
-## Unreleased (first release: v0.3.0)
+## v0.3.0 (2026-12-15)
 
 ### Added
 - Self-update: agents check for signed releases hourly and install them through the root helper, with signature and checksum verification, a post-restart health gate, automatic rollback and per-device "held back" versions. Owner controls on the Updates page and `spudshell update status|check|apply|rollback`.
 - Per-device automatic-update switch and install delay (canary rollout); fleet rollout overview.
-- Tag-triggered release workflow (build, sign, attest, publish) and CI workflow.
+- Tag-triggered release workflow (build, sign, attest, publish); CI runs only when started by hand.
 - Signed-manifest installer: `curl -fsSL https://github.com/rudrprasad05/spud-tunnels/releases/latest/download/install.sh | sudo bash`.
 - Alert email through Resend: fleet-wide encrypted configuration, test email, minimum severity, daily cap, retry with backoff.
 - Alerts: `device_offline` (raised by exactly one online device) and `update_failed`.
