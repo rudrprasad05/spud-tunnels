@@ -1,9 +1,8 @@
 name: CI
 
+# Never runs on its own: release.yml runs the same checks on every v* tag.
+# Start it by hand from the Actions tab when you want a check without releasing.
 on:
-  pull_request:
-  push:
-    branches: [main, phase1-management]
   workflow_dispatch:
 
 permissions:
