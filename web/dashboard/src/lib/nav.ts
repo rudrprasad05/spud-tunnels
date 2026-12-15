@@ -18,6 +18,7 @@ import {
   Settings,
   Stethoscope,
   Wrench,
+  Power,
   type LucideIcon,
 } from "lucide-react";
 
@@ -49,6 +50,7 @@ export const FLEET_PAGES: { path: string; label: string; icon: LucideIcon }[] = 
   { path: "/fleet/compare", label: "Compare", icon: GitCompare },
   { path: "/fleet/alerts", label: "Alerts", icon: BellRing },
   { path: "/fleet/updates", label: "Updates", icon: Wrench },
+  { path: "/fleet/wake", label: "Wake-on-LAN", icon: Power },
   { path: "/fleet/settings", label: "Settings", icon: Settings },
 ];
 export const devicePath = (id: string, slug = "dashboard") => `/d/${encodeURIComponent(id)}/${slug}`;

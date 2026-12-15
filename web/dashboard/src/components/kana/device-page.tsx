@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { WakeButton } from "@/components/kana/wake-button";
 import { Link } from "react-router";
 import { MoreHorizontal, Power, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -89,6 +90,9 @@ export function DevicePage({
         actions={
           <>
             {actions}
+            {device.wol && device.reachability !== "online" && !device.isHub ? (
+              <WakeButton target={device.id} name={device.name} variant="default" />
+            ) : null}
             <Button variant="outline" onClick={() => setReboot(true)}>
               <Power /> Reboot
             </Button>

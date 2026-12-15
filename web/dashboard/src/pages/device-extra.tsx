@@ -1,7 +1,18 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router";
+import { CircleStop } from "lucide-react";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { DevicePage } from "@/components/kana/device-page";
 import { CollectionGate, QueryBoundary } from "@/components/kana/collection";
 import { LineChart } from "@/components/kana/line-chart";
@@ -16,9 +27,81 @@ import { formatBytes, formatPercent, formatRate, fromUnix } from "@/lib/format";
 import { sumSeries } from "@/lib/metrics";
 import { useNetwork, useNotes, useProcesses, useSecurity, useSeries, useStorage } from "@/lib/queries";
 
+const PROTECTED = /^(spudshell|tailscale)/i;
+
+function EndProcessDialog({
+  proc,
+  deviceId,
+  deviceName,
+  onClose,
+}: {
+  proc: api.Process | null;
+  deviceId: string;
+  deviceName: string;
+  onClose: () => void;
+}) {
+  const [busy, setBusy] = useState<api.ProcessSignal | null>(null);
+  const send = async (signal: api.ProcessSignal) => {
+    if (!proc) return;
+    setBusy(signal);
+    try {
+      const r = await api.endProcess(deviceId, proc, signal);
+      const label = `${r.name} (pid ${r.pid})`;
+      if (r.dryRun) toast.success(`${label}: helper is in dry-run mode, no signal was sent`);
+      else if (r.exited) toast.success(`${label} ended`);
+      else
+        toast.warning(
+          signal === "term"
+            ? `${label} is still running after SIGTERM. Use Force kill if it does not stop.`
+            : `${label} is still running after SIGKILL`,
+        );
+      onClose();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <AlertDialog open={!!proc} onOpenChange={(o) => !o && !busy && onClose()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            End {proc?.name} (pid {proc?.pid})?
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            This signals the process on {deviceName}, owned by {proc?.user}. Unsaved work in it may be lost.
+            The action is recorded in the audit log.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {proc?.cmdline ? (
+          <p className="figures break-all rounded-md bg-muted p-2 text-xs text-muted-foreground">
+            {proc.cmdline}
+          </p>
+        ) : null}
+        <p className="text-xs text-muted-foreground">
+          End asks the process to stop (SIGTERM). Force kill stops it at once (SIGKILL) and gives it no chance
+          to clean up.
+        </p>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={!!busy}>Cancel</AlertDialogCancel>
+          <Button variant="outline" disabled={!!busy} onClick={() => void send("kill")}>
+            {busy === "kill" ? "Sending…" : "Force kill"}
+          </Button>
+          <Button variant="destructive" disabled={!!busy} onClick={() => void send("term")}>
+            {busy === "term" ? "Sending…" : "End process"}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
 export function DeviceProcessesPage() {
-  const { id } = useCurrentDevice();
+  const { id, device } = useCurrentDevice();
   const q = useProcesses(id);
+  const qc = useQueryClient();
+  const [ending, setEnding] = useState<api.Process | null>(null);
   return (
     <DevicePage>
       <QueryBoundary query={q}>
@@ -31,50 +114,87 @@ export function DeviceProcessesPage() {
             hasData={!!r.processes}
           >
             {r.processes ? (
-              <div className="grid gap-6 lg:grid-cols-2">
-                {(
-                  [
-                    ["Top by CPU", r.processes.topCpu],
-                    ["Top by memory", r.processes.topMemory],
-                  ] as const
-                ).map(([title, list]) => (
-                  <Panel
-                    key={title}
-                    title={title}
-                    description={`${r.processes!.total} processes${r.processes!.cpuKnown ? "" : " · CPU needs a second sample"}${r.processes!.commandLines ? "" : " · command lines are off"}`}
-                  >
-                    <ul className="flex flex-col divide-y">
-                      {list.map((p) => (
-                        <li key={p.pid} className="grid grid-cols-[1fr_auto] gap-2 py-2 text-[13px]">
-                          <span className="min-w-0">
-                            <span className="font-semibold">{p.name}</span>{" "}
-                            <span className="text-xs text-muted-foreground">
-                              pid {p.pid} · {p.user}
-                            </span>
-                            {p.cmdline ? (
-                              <span
-                                className="figures block truncate text-xs text-muted-foreground"
-                                title={p.cmdline}
-                              >
-                                {p.cmdline}
+              <div className="flex flex-col gap-4">
+                {!r.endEnabled ? (
+                  <p className="text-xs text-muted-foreground">
+                    Ending processes is off for this device.{" "}
+                    <Link className="underline" to={`/d/${encodeURIComponent(id ?? "")}/settings`}>
+                      Turn it on in Settings
+                    </Link>
+                    .
+                  </p>
+                ) : null}
+                <div className="grid gap-6 lg:grid-cols-2">
+                  {(
+                    [
+                      ["Top by CPU", r.processes.topCpu],
+                      ["Top by memory", r.processes.topMemory],
+                    ] as const
+                  ).map(([title, list]) => (
+                    <Panel
+                      key={title}
+                      title={title}
+                      description={`${r.processes!.total} processes${r.processes!.cpuKnown ? "" : " · CPU needs a second sample"}${r.processes!.commandLines ? "" : " · command lines are off"}`}
+                    >
+                      <ul className="flex flex-col divide-y">
+                        {list.map((p) => (
+                          <li
+                            key={p.pid}
+                            className="group grid grid-cols-[1fr_auto_auto] items-center gap-2 py-2 text-[13px]"
+                          >
+                            <span className="min-w-0">
+                              <span className="font-semibold">{p.name}</span>{" "}
+                              <span className="text-xs text-muted-foreground">
+                                pid {p.pid} · {p.user}
                               </span>
+                              {p.cmdline ? (
+                                <span
+                                  className="figures block truncate text-xs text-muted-foreground"
+                                  title={p.cmdline}
+                                >
+                                  {p.cmdline}
+                                </span>
+                              ) : null}
+                            </span>
+                            <span className="figures text-right text-xs">
+                              {r.processes!.cpuKnown ? formatPercent(p.cpuPercent) : "—"}
+                              <br />
+                              {formatBytes(p.memoryBytes)}
+                            </span>
+                            {r.endEnabled && p.startTicks && !PROTECTED.test(p.name) ? (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="text-muted-foreground hover:text-destructive md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100"
+                                aria-label={`End ${p.name} (pid ${p.pid})`}
+                                title="End process"
+                                onClick={() => setEnding(p)}
+                              >
+                                <CircleStop />
+                              </Button>
+                            ) : r.endEnabled ? (
+                              <span className="size-10 md:size-9" />
                             ) : null}
-                          </span>
-                          <span className="figures text-right text-xs">
-                            {r.processes!.cpuKnown ? formatPercent(p.cpuPercent) : "—"}
-                            <br />
-                            {formatBytes(p.memoryBytes)}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </Panel>
-                ))}
+                          </li>
+                        ))}
+                      </ul>
+                    </Panel>
+                  ))}
+                </div>
               </div>
             ) : null}
           </CollectionGate>
         )}
       </QueryBoundary>
+      <EndProcessDialog
+        proc={ending}
+        deviceId={id ?? ""}
+        deviceName={device?.name ?? "this device"}
+        onClose={() => {
+          setEnding(null);
+          setTimeout(() => void qc.invalidateQueries({ queryKey: ["processes", id] }), 1500);
+        }}
+      />
     </DevicePage>
   );
 }

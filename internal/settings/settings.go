@@ -22,9 +22,10 @@ const (
 	Security   = "security"
 	Reboot     = "reboot"
 	Restart    = "restart"
+	EndProcess = "end_process"
 )
 
-var Keys = []string{Metrics, Logs, Docker, Services, OSUpdates, Processes, DiskHealth, Ports, Security, Reboot, Restart}
+var Keys = []string{Metrics, Logs, Docker, Services, OSUpdates, Processes, DiskHealth, Ports, Security, Reboot, Restart, EndProcess}
 
 // Info explains each source before it is enabled (MGT-005).
 type Info struct {
@@ -48,6 +49,7 @@ var Catalog = []Info{
 	{Security, "Login and security events", "Recent successful logins and authentication-failure counts, read from the journal or auth log.", "Usernames and source addresses of logins. Sensitive: off by default.", 1_000_000, true},
 	{Reboot, "Allow reboot", "Lets the owner reboot this device from the UI after typing its name.", "No data is collected.", 0, false},
 	{Restart, "Allow unit restart", "Lets the owner restart units on this device's restart allowlist. The allowlist is edited only with the local CLI.", "No data is collected.", 0, false},
+	{EndProcess, "Allow ending processes", "Lets the owner end a process from the Processes page with SIGTERM or SIGKILL. Spudshell, Tailscale, PID 1 and kernel threads are always refused.", "No data is collected.", 0, false},
 }
 
 type Settings struct {

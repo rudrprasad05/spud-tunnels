@@ -23,7 +23,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { DataTable, type TableFilter } from "@/components/kana/data-table";
-import { Initials } from "@/components/kana/initials";
+import { DEVICE_ICONS, DeviceAvatar, iconFromFile } from "@/components/kana/device-avatar";
 import { ErrorBanner, LoadingRows, Page, PageHeader, Panel, StatCard } from "@/components/kana/page";
 import { StatusBadge } from "@/components/kana/status";
 import { RelTime } from "@/components/kana/time";
@@ -162,6 +162,102 @@ function RenameDialog({ device, onClose }: { device: ManagedDevice | null; onClo
   );
 }
 
+/** Icons ride in the fleet-shared peer record, so the server caps them (24 KB). */
+const MAX_ICON_BYTES = 24 * 1024;
+
+function IconDialog({ device, onClose }: { device: ManagedDevice | null; onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const qc = useQueryClient();
+  const save = async (icon: string, done: string) => {
+    setBusy(true);
+    try {
+      await api.setDeviceIcon(device!.id, icon);
+      toast.success(done);
+      void qc.invalidateQueries({ queryKey: ["devices"] });
+      onClose();
+    } catch (x) {
+      toast.error((x as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const current = device?.icon ?? "";
+  return (
+    <Dialog open={!!device} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogTitle>Icon for {device?.name}</DialogTitle>
+        <DialogDescription>
+          Pick an icon or upload a picture. It is shared with every device in the fleet.
+        </DialogDescription>
+        <div className="grid grid-cols-6 gap-2" role="radiogroup" aria-label="Preset icons">
+          {Object.entries(DEVICE_ICONS).map(([key, { label }]) => {
+            const value = `preset:${key}`;
+            return (
+              <button
+                key={key}
+                type="button"
+                role="radio"
+                aria-checked={current === value}
+                title={label}
+                disabled={busy}
+                onClick={() => void save(value, "Icon changed")}
+                className={cn(
+                  "flex flex-col items-center gap-1 rounded-md border p-1.5 text-[10px] text-muted-foreground hover:bg-muted/50",
+                  current === value && "border-primary bg-muted/50 text-foreground",
+                )}
+              >
+                <DeviceAvatar name={label} icon={value} className="size-8" />
+                <span className="w-full truncate text-center">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button asChild variant="outline" disabled={busy}>
+            <label className="cursor-pointer">
+              Upload image…
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif,image/bmp"
+                className="sr-only"
+                disabled={busy}
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  let url: string;
+                  try {
+                    url = await iconFromFile(file);
+                  } catch {
+                    toast.error("That file could not be read as an image");
+                    return;
+                  }
+                  if (((url.length - url.indexOf(",") - 1) * 3) / 4 > MAX_ICON_BYTES) {
+                    toast.error("That image is too detailed to store; try a simpler one");
+                    return;
+                  }
+                  await save(url, "Icon uploaded");
+                }}
+              />
+            </label>
+          </Button>
+          {current ? (
+            <Button variant="ghost" disabled={busy} onClick={() => void save("", "Icon removed")}>
+              Use initials
+            </Button>
+          ) : null}
+          {current.startsWith("data:") && device ? (
+            <span className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
+              Current
+              <DeviceAvatar name={device.name} icon={current} />
+            </span>
+          ) : null}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function RemoveDialog({ device, onClose }: { device: ManagedDevice | null; onClose: () => void }) {
   const [typed, setTyped] = useState("");
   const qc = useQueryClient();
@@ -212,6 +308,7 @@ export function FleetOverviewPage() {
   const devices = useMemo(() => q.data ?? [], [q.data]);
   const [add, setAdd] = useState(false);
   const [rename, setRename] = useState<ManagedDevice | null>(null);
+  const [iconFor, setIconFor] = useState<ManagedDevice | null>(null);
   const [remove, setRemove] = useState<ManagedDevice | null>(null);
   const online = devices.filter((d) => d.reachability === "online").length;
   const exceptions = useMemo(() => exceptionsOf(devices), [devices]);
@@ -228,7 +325,7 @@ export function FleetOverviewPage() {
         header: "Device",
         cell: ({ row }) => (
           <span className="flex items-center gap-2.5">
-            <Initials name={row.original.name} className="size-7" />
+            <DeviceAvatar name={row.original.name} icon={row.original.icon} className="size-7" />
             <span className="min-w-0">
               <span className="block truncate font-semibold">
                 {row.original.name}
@@ -308,6 +405,7 @@ export function FleetOverviewPage() {
               </DropdownMenuTrigger>
               <DropdownMenuContent>
                 <DropdownMenuItem onSelect={() => setRename(row.original)}>Rename</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setIconFor(row.original)}>Change icon</DropdownMenuItem>
                 <DropdownMenuItem data-variant="destructive" onSelect={() => setRemove(row.original)}>
                   Remove from fleet
                 </DropdownMenuItem>
@@ -460,7 +558,7 @@ export function FleetOverviewPage() {
             renderCard={(d) => (
               <div className="flex flex-col gap-2">
                 <div className="flex items-center gap-2.5">
-                  <Initials name={d.name} />
+                  <DeviceAvatar name={d.name} icon={d.icon} />
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-semibold">{d.name}</div>
                     <div className="figures text-xs text-muted-foreground">
@@ -485,6 +583,7 @@ export function FleetOverviewPage() {
       </Panel>
       <AddDevice open={add} onOpenChange={setAdd} />
       <RenameDialog device={rename} onClose={() => setRename(null)} />
+      <IconDialog device={iconFor} onClose={() => setIconFor(null)} />
       <RemoveDialog device={remove} onClose={() => setRemove(null)} />
     </Page>
   );

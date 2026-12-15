@@ -51,6 +51,9 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	log.Info("helper starting", "socket", *socket, "allowedUid", uid, "dryRun", *dry)
+	if os.Geteuid() == 0 && !*dry {
+		go helper.EnsureTools(ctx, log, "/var/lib/spudshell-update")
+	}
 	if err := s.Listen(ctx, *socket); err != nil {
 		fmt.Fprintln(os.Stderr, "helper error:", err)
 		os.Exit(1)

@@ -311,8 +311,14 @@ func (f *Fleet) Join(ctx context.Context, addr, code string, ownEndpoints []tran
 }
 
 func postJSON(ctx context.Context, cl *http.Client, url string, in, out any) error {
-	b, _ := json.Marshal(in)
-	req, _ := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(b))
+	b, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(b))
+	if err != nil {
+		return fmt.Errorf("bad hub address: %w", err)
+	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := cl.Do(req)
 	if err != nil {

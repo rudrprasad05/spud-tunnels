@@ -15,6 +15,7 @@ import (
 	"github.com/spud/spudshell/internal/records"
 	"github.com/spud/spudshell/internal/store"
 	"github.com/spud/spudshell/internal/transport"
+	"github.com/spud/spudshell/internal/wol"
 )
 
 // PeerRecord is the fleet-shared record of one device.
@@ -25,6 +26,13 @@ type PeerRecord struct {
 	Endpoints []transport.Endpoint `json:"endpoints"`
 	PairedAt  int64                `json:"pairedAt"`
 	Removed   bool                 `json:"removed,omitempty"`
+	// Icon is "" (initials), "preset:<name>" or a small data:image URL.
+	Icon string `json:"icon,omitempty"`
+	// LAN lists the device's wired/wireless LAN interfaces, published by the
+	// device itself so others can wake it and pick it as a wake relay.
+	LAN []wol.Iface `json:"lan,omitempty"`
+	// WoL names the interface armed for Wake-on-LAN; empty when off.
+	WoL string `json:"wol,omitempty"`
 }
 
 type Fleet struct {
@@ -121,14 +129,57 @@ func (f *Fleet) Put(ctx context.Context, p PeerRecord) error {
 // EnsureSelf creates or refreshes this device's own peer record.
 func (f *Fleet) EnsureSelf(ctx context.Context, endpoints []transport.Endpoint) error {
 	cur, err := f.Peer(ctx, f.Self.ID)
-	rec := PeerRecord{ID: f.Self.ID, Name: f.Self.DisplayName, PublicKey: f.Self.PublicKey, Endpoints: endpoints, PairedAt: f.Now().Unix()}
+	rec := PeerRecord{ID: f.Self.ID, Name: f.Self.DisplayName, PublicKey: f.Self.PublicKey, Endpoints: endpoints, PairedAt: f.Now().Unix(), LAN: wol.Interfaces()}
 	if err == nil {
 		rec.PairedAt = cur.PairedAt
-		if cur.Name == rec.Name && sameEndpoints(cur.Endpoints, rec.Endpoints) && !cur.Removed {
+		rec.Icon = cur.Icon
+		rec.WoL = cur.WoL
+		if cur.Name == rec.Name && sameEndpoints(cur.Endpoints, rec.Endpoints) && sameLAN(cur.LAN, rec.LAN) && !cur.Removed {
 			return nil
 		}
 	}
 	return f.Put(ctx, rec)
+}
+
+// RefreshLAN republishes this device's LAN interfaces when they changed (a
+// new DHCP subnet, a cable plugged in). Interfaces are only known while the
+// device is awake, so the last published list is what wakes it.
+func (f *Fleet) RefreshLAN(ctx context.Context) error {
+	cur, err := f.Peer(ctx, f.Self.ID)
+	if err != nil {
+		return err
+	}
+	lan := wol.Interfaces()
+	if sameLAN(cur.LAN, lan) || len(lan) == 0 {
+		return nil
+	}
+	cur.LAN = lan
+	return f.Put(ctx, cur)
+}
+
+// SetWoL records which interface is armed for Wake-on-LAN ("" = off).
+func (f *Fleet) SetWoL(ctx context.Context, iface string) error {
+	p, err := f.Peer(ctx, f.Self.ID)
+	if err != nil {
+		return err
+	}
+	if lan := wol.Interfaces(); len(lan) > 0 {
+		p.LAN = lan
+	}
+	p.WoL = iface
+	return f.Put(ctx, p)
+}
+
+func sameLAN(a, b []wol.Iface) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func sameEndpoints(a, b []transport.Endpoint) bool {
@@ -174,6 +225,34 @@ func (f *Fleet) Rename(ctx context.Context, id, name, actor string) error {
 		_ = identity.Save(f.StateDir, f.Self)
 	}
 	f.Audit.Write(ctx, actor, "", "fleet.rename", id, "ok", fmt.Sprintf("%q -> %q", old, p.Name))
+	return nil
+}
+
+// SetIcon changes a device's icon fleet-wide. An empty icon goes back to
+// initials.
+func (f *Fleet) SetIcon(ctx context.Context, id, icon, actor string) error {
+	if err := ValidateIcon(icon); err != nil {
+		return err
+	}
+	p, err := f.Peer(ctx, id)
+	if err != nil {
+		return err
+	}
+	if p.Icon == icon {
+		return nil
+	}
+	p.Icon = icon
+	if err := f.Put(ctx, p); err != nil {
+		return err
+	}
+	kind := "initials"
+	switch {
+	case strings.HasPrefix(icon, "preset:"):
+		kind = icon
+	case icon != "":
+		kind = "image"
+	}
+	f.Audit.Write(ctx, actor, "", "fleet.icon", id, "ok", kind)
 	return nil
 }
 

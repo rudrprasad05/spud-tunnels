@@ -233,6 +233,20 @@ func Run(ctx context.Context, o Options) error {
 	bg(collectors.Maintenance{Env: env}.Run)
 	bg(eval.Run)
 	bg(hb.Run)
+	bg(func(c context.Context) { // keep the LAN details others wake this device with current
+		t := time.NewTicker(time.Hour)
+		defer t.Stop()
+		for {
+			select {
+			case <-c.Done():
+				return
+			case <-t.C:
+				if err := n.Fleet.RefreshLAN(c); err != nil {
+					log.Warn("could not refresh LAN interfaces", "err", err)
+				}
+			}
+		}
+	})
 	bg(func(c context.Context) { // opt-in changes made by the CLI or UI reach the log sink
 		t := time.NewTicker(5 * time.Second)
 		defer t.Stop()

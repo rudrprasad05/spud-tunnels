@@ -363,11 +363,11 @@ No manual scripts, service shutdowns or reconfiguration may be required. Device-
 
 **UPD-015** The updater updates Spudshell only, meaning the agent, the helper and the embedded UI.
 
-### 5.14 Reboot and service restart
+### 5.14 Reboot, service restart and ending processes
 
 **ACT-001** Spudshell MUST NOT expose a general interactive shell, arbitrary command prompt or browser terminal.
 
-**ACT-002** Phase 1 has exactly two actions: reboot (ACT-003, ACT-004) and restarting an allowlisted systemd unit (ACT-005). Both are performed by the privileged helper, and only if the action is enabled on the target device (MGT-003).
+**ACT-002** Phase 1 has exactly three actions: reboot (ACT-003, ACT-004), restarting an allowlisted systemd unit (ACT-005) and ending a process (ACT-006). All are performed by the privileged helper, and only if the action is enabled on the target device (MGT-003).
 
 **ACT-003** Reboot MUST require a confirmation that shows the target's display name and immutable ID, and asks the owner to retype the display name.
 
@@ -380,6 +380,13 @@ No manual scripts, service shutdowns or reconfiguration may be required. Device-
 - The helper MUST re-check the allowlist and accept only exact unit names, with no globs or templates unless they are listed literally.
 - Each request MUST be audited as in ACT-004, and the unit's resulting state shown.
 - Units belonging to Spudshell itself, and to Tailscale, MUST NOT be restartable this way.
+
+**ACT-006** On Linux, the owner MAY end a process shown on the Processes page, with SIGTERM or SIGKILL, if "Allow ending processes" is enabled on the target device.
+
+- The request MUST name the process by pid and start time. The helper MUST hold a pidfd and re-check the start time before signalling, so a reused pid is never signalled.
+- The confirmation MUST name the process, its pid and the device.
+- PID 1, kernel threads, and Spudshell's and Tailscale's own processes MUST NOT be ended this way.
+- Each request MUST be audited as in ACT-004, and whether the process exited shown.
 
 ### 5.15 Diagnostics and audit
 
@@ -497,6 +504,7 @@ Compromise of the GitHub account or CI MUST NOT, by itself, allow a release that
 - reboot;
 - filtered read-only Docker queries;
 - restart an allowlisted systemd unit (ACT-005);
+- send SIGTERM or SIGKILL to one process named by pid and start time (ACT-006);
 - read-only disk health queries (INS-002);
 - privileged reads needed for metrics, logs, OS status, processes, listening ports or security events, enumerated in implementation documentation.
 
@@ -539,7 +547,7 @@ The following are outside Phase 1 and MUST NOT be added incidentally:
 
 - Spudshell's own tunnel, coordination service or relay (Appendix A).
 - Custom or multi-step actions (Appendix B). Restarting allowlisted systemd units _is_ in Phase 1 (ACT-005).
-- Any process, container or file mutation other than ACT-002's two actions, including killing processes.
+- Any process, container or file mutation other than ACT-002's three actions.
 - Multi-user support, RBAC, organizations or external identity providers.
 - Windows clients and native mobile apps.
 - Package-manager publication.

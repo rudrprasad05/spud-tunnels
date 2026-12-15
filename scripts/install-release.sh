@@ -41,6 +41,29 @@ if ! command -v tailscale >/dev/null; then
   echo "         Install it (https://tailscale.com/download/linux) and run 'sudo tailscale up'." >&2
 fi
 
+# Disk health needs smartctl (smartmontools); Wake-on-LAN needs ethtool.
+# Install them when missing; a failure only disables that feature, so it warns
+# and carries on. The helper retries at startup for devices installed earlier.
+install_pkg() {
+  if command -v apt-get >/dev/null; then
+    # --no-install-recommends: Debian recommends a mail server with smartmontools.
+    { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$1"; } >/dev/null
+  elif command -v dnf >/dev/null; then dnf install -y -q "$1"
+  elif command -v yum >/dev/null; then yum install -y -q "$1"
+  elif command -v zypper >/dev/null; then zypper --non-interactive -q install "$1"
+  elif command -v pacman >/dev/null; then pacman -S --noconfirm --needed "$1"
+  elif command -v apk >/dev/null; then apk add -q "$1"
+  else false
+  fi
+}
+for pair in smartctl:smartmontools:"disk health" ethtool:ethtool:Wake-on-LAN; do
+  tool="${pair%%:*}"; rest="${pair#*:}"; pkg="${rest%%:*}"; why="${rest#*:}"
+  if ! command -v "$tool" >/dev/null && [[ ! -x "/usr/sbin/$tool" && ! -x "/sbin/$tool" ]]; then
+    say "Installing $pkg ($why)"
+    install_pkg "$pkg" || echo "warning: could not install $pkg; $why stays off until you install it." >&2
+  fi
+done
+
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 api() { curl -fsSL --proto '=https' --tlsv1.2 -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$REPO$1"; }
 

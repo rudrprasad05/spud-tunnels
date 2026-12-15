@@ -25,6 +25,8 @@ type Process struct {
 	MemBytes   uint64  `json:"memoryBytes"`
 	Uptime     uint64  `json:"uptimeSeconds"`
 	Cmdline    string  `json:"cmdline,omitempty"`
+	// StartTicks identifies this process across pid reuse (ACT-006).
+	StartTicks uint64 `json:"startTicks"`
 }
 
 type ProcessSnapshot struct {
@@ -114,7 +116,7 @@ func (p *Processes) Collect(ctx context.Context, env *Env) error {
 			continue
 		}
 		cur[pid] = ps.ticks
-		pr := Process{PID: pid, User: p.userName(ps.uid), Name: ps.comm, MemBytes: ps.rssPages * page}
+		pr := Process{PID: pid, User: p.userName(ps.uid), Name: ps.comm, MemBytes: ps.rssPages * page, StartTicks: ps.start}
 		if st := ps.start / 100; up > st {
 			pr.Uptime = up - st
 		}

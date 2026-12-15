@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- End a process from the Processes page (SIGTERM or force kill) through the root helper. Off by default: turn on "Allow ending processes" in device settings. The helper signals through a pidfd after re-checking the process start time, and refuses PID 1, kernel threads, Spudshell and Tailscale. Every request is audited (ACT-006).
+
 ## v0.4.1 (2026-12-15)
 
 ### Changed

@@ -11,6 +11,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { Initials } from "@/components/kana/initials";
+import { DeviceAvatar } from "@/components/kana/device-avatar";
 import { StatusDot } from "@/components/kana/status";
 import { useCurrentDevice } from "@/hooks/use-device";
 import { useDevices } from "@/lib/queries";
@@ -46,7 +47,11 @@ export function DeviceSwitcher({ onNavigate }: { onNavigate?: () => void }) {
           aria-label="Switch device"
           className="flex min-h-12 w-full items-center gap-2.5 rounded-lg border bg-card p-2 text-left hover:bg-muted/50"
         >
-          <Initials name={device?.name ?? "Fleet"} dark={!id} />
+          {id ? (
+            <DeviceAvatar name={device?.name ?? "?"} icon={device?.icon} />
+          ) : (
+            <Initials name="Fleet" dark />
+          )}
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[13px] font-semibold leading-4">
               {id ? (device?.name ?? "Loading…") : "Fleet overview"}
@@ -81,7 +86,7 @@ export function DeviceSwitcher({ onNavigate }: { onNavigate?: () => void }) {
                     value={`${d.name} ${d.hostname} ${d.id}`}
                     onSelect={() => pick(d.id)}
                   >
-                    <Initials name={d.name} className="size-7" />
+                    <DeviceAvatar name={d.name} icon={d.icon} className="size-7" />
                     <span className="min-w-0 flex-1 truncate">{d.name}</span>
                     <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                       <StatusDot status={st} />

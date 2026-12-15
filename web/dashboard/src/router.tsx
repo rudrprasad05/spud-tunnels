@@ -14,6 +14,7 @@ import { DeviceDiagnosticsPage } from "@/pages/device-diagnostics";
 import { DeviceSettingsPage } from "@/pages/device-settings";
 import { FleetAlertsPage, FleetComparePage, FleetSettingsPage, FleetUpdatesPage } from "@/pages/fleet-pages";
 import { LoginPage } from "@/pages/auth-pages";
+import { FleetWakePage } from "@/pages/fleet-wake";
 import {
   DeviceProcessesPage,
   DeviceStoragePage,
@@ -85,6 +86,7 @@ export const router = createBrowserRouter([
       { path: "fleet/alerts", element: <FleetAlertsPage /> },
       { path: "fleet/updates", element: <FleetUpdatesPage /> },
       { path: "fleet/settings", element: <FleetSettingsPage /> },
+      { path: "fleet/wake", element: <FleetWakePage /> },
       // Old SvelteKit routes
       { path: "management/devices", element: <Navigate to="/" replace /> },
       { path: "management/devices/:deviceId", element: <LegacyDevice /> },

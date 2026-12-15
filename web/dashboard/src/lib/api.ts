@@ -161,6 +161,10 @@ export type ManagedDevice = {
   skewNote?: string;
   fingerprint: string;
   pairedAt: number;
+  /** "" or absent: initials; "preset:<name>"; or a small data:image URL. */
+  icon?: string;
+  /** Armed for Wake-on-LAN. */
+  wol?: boolean;
 };
 export type AlertEmailConfig = {
   enabled: boolean;
@@ -201,6 +205,7 @@ export const createPairingCode = () =>
     "/api/v1/fleet/pairing-codes",
   );
 export const renameDevice = (id: string, name: string) => send<ManagedDevice>("PATCH", dev(id), { name });
+export const setDeviceIcon = (id: string, icon: string) => send<ManagedDevice>("PATCH", dev(id), { icon });
 export const setDeviceEndpoints = (id: string, endpoints: Endpoint[]) =>
   send<ManagedDevice>("PATCH", dev(id), { endpoints });
 export const removeDevice = (id: string) => send<{ removed: boolean }>("DELETE", dev(id));
@@ -365,6 +370,7 @@ export type Process = {
   memoryBytes: number;
   uptimeSeconds: number;
   cmdline?: string;
+  startTicks: number;
 };
 export type ProcessSnapshot = {
   topCpu: Process[];
@@ -374,7 +380,9 @@ export type ProcessSnapshot = {
   total: number;
 };
 export const getProcesses = (id: string) =>
-  request<{ collection: Collection; processes?: ProcessSnapshot }>(dev(id, "/processes"));
+  request<{ collection: Collection; processes?: ProcessSnapshot; endEnabled: boolean }>(
+    dev(id, "/processes"),
+  );
 
 export type DiskHealth = {
   device: string;
@@ -852,7 +860,61 @@ export const getAllowlist = (id: string) =>
     dev(id, "/restart-allowlist"),
   );
 
+// ---- Wake-on-LAN ----
+export type WoLStatus = {
+  iface: string;
+  supported: boolean;
+  enabled: boolean;
+  persisted: boolean;
+  modes: string;
+  reason?: string;
+  dryRun?: boolean;
+};
+export type WoLIface = { name: string; mac: string; subnet: string; broadcast: string; status?: WoLStatus };
+export type DeviceWoL = { enabledIface: string; helper: boolean; interfaces: WoLIface[] };
+export const getDeviceWoL = (id: string) => request<DeviceWoL>(dev(id, "/wol"), {}, 30_000);
+/** Arming the NIC runs ethtool, systemctl and nmcli through the helper: allow more time. */
+export const setDeviceWoL = (id: string, enabled: boolean, iface: string) =>
+  request<DeviceWoL>(dev(id, "/wol"), { method: "PUT", body: JSON.stringify({ enabled, iface }) }, 30_000);
+
+export type WakeRelay = { id: string; name: string };
+export type WakeTargetEntry = {
+  id: string;
+  name: string;
+  kind: "device" | "manual";
+  mac?: string;
+  subnet?: string;
+  icon?: string;
+  enabled: boolean;
+  reachability?: Reachability;
+  reason?: string;
+  relays: WakeRelay[];
+};
+export type WoLOverview = { targets: WakeTargetEntry[]; awake: WakeRelay[]; hubId: string };
+export const getWoL = () => request<WoLOverview>("/api/v1/wol");
+export type WakeResult = { sent: boolean; relayId: string; relay: string; broadcast: string[] };
+export const wake = (target: string, relay?: string) =>
+  request<WakeResult>(
+    "/api/v1/wol/wake",
+    { method: "POST", body: JSON.stringify({ target, relay: relay ?? "" }) },
+    30_000,
+  );
+export type WakeTargetInput = { name: string; mac: string; subnet?: string };
+export const createWakeTarget = (t: WakeTargetInput) =>
+  send<WakeTargetEntry>("POST", "/api/v1/wol/targets", t);
+export const updateWakeTarget = (id: string, t: WakeTargetInput) =>
+  send<WakeTargetEntry>("PUT", `/api/v1/wol/targets/${enc(id)}`, t);
+export const deleteWakeTarget = (id: string) =>
+  send<{ removed: boolean }>("DELETE", `/api/v1/wol/targets/${enc(id)}`);
+
 // ---- Actions ----
+export type ProcessSignal = "term" | "kill";
+export const endProcess = (id: string, p: Process, signal: ProcessSignal) =>
+  send<{ pid: number; name: string; signal: ProcessSignal; exited: boolean; dryRun?: boolean }>(
+    "POST",
+    dev(id, "/actions/end-process"),
+    { pid: p.pid, startTicks: p.startTicks, name: p.name, signal, deviceId: id },
+  );
 export const rebootDevice = (id: string, confirm: string) =>
   send<{ action: string; status: string; dryRun: boolean; message: string; maintenanceUntil: number }>(
     "POST",

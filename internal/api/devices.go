@@ -32,10 +32,13 @@ type Device struct {
 	SkewNote     string               `json:"skewNote,omitempty"`
 	Fingerprint  string               `json:"fingerprint"`
 	PairedAt     int64                `json:"pairedAt"`
+	Icon         string               `json:"icon,omitempty"`
+	// WoL is true when the device is armed for Wake-on-LAN.
+	WoL bool `json:"wol,omitempty"`
 }
 
 func (s *Server) deviceEntry(ctx context.Context, p fleet.PeerRecord) Device {
-	d := Device{Endpoints: p.Endpoints, PairedAt: p.PairedAt, IsHub: p.ID == s.Self.ID, Path: "unknown"}
+	d := Device{Endpoints: p.Endpoints, PairedAt: p.PairedAt, IsHub: p.ID == s.Self.ID, Path: "unknown", Icon: p.Icon, WoL: p.WoL != ""}
 	if p.Endpoints == nil {
 		d.Endpoints = []transport.Endpoint{}
 	}
@@ -110,9 +113,10 @@ func (s *Server) createPairingCode(w http.ResponseWriter, r *http.Request) {
 type patchReq struct {
 	Name      *string               `json:"name"`
 	Endpoints *[]transport.Endpoint `json:"endpoints"`
+	Icon      *string               `json:"icon"`
 }
 
-// patchDevice renames a device or edits its typed endpoints (fleet records).
+// patchDevice renames a device, sets its icon or edits its typed endpoints (fleet records).
 func (s *Server) patchDevice(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var req patchReq
@@ -128,6 +132,12 @@ func (s *Server) patchDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Endpoints != nil {
 		if err := s.Fleet.SetEndpoints(r.Context(), id, *req.Endpoints, "owner"); err != nil {
+			writeError(w, statusFor(err), err.Error())
+			return
+		}
+	}
+	if req.Icon != nil {
+		if err := s.Fleet.SetIcon(r.Context(), id, *req.Icon, "owner"); err != nil {
 			writeError(w, statusFor(err), err.Error())
 			return
 		}

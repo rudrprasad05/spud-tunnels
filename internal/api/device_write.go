@@ -817,4 +817,67 @@ func (s *Server) devRestartUnit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"unit": req.Unit, "status": "accepted", "dryRun": dry, "result": res})
 }
 
+type endProcessReq struct {
+	PID        int    `json:"pid"`
+	StartTicks uint64 `json:"startTicks"`
+	Name       string `json:"name"` // the process name shown in the confirmation
+	Signal     string `json:"signal"`
+	DeviceID   string `json:"deviceId"`
+}
+
+// devEndProcess sends SIGTERM or SIGKILL to one process (ACT-006).
+func (s *Server) devEndProcess(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var req endProcessReq
+	if err := decode(r, &req); err != nil {
+		writeError(w, 400, err.Error())
+		return
+	}
+	target := fmt.Sprintf("%s (pid %d)", req.Name, req.PID)
+	if !s.Settings.Get(ctx).On(settings.EndProcess) {
+		s.auditReq(r, "action.end_process", target, "refused", "ending processes is not enabled")
+		writeError(w, 403, "Ending processes is turned off for this device. Enable it in the device's settings first.")
+		return
+	}
+	if req.DeviceID != s.Self.ID {
+		s.auditReq(r, "action.end_process", target, "refused", "confirmation did not match")
+		writeError(w, 400, "The confirmation was for a different device.")
+		return
+	}
+	if !helper.ValidSignal(req.Signal) || req.PID <= 1 || req.StartTicks == 0 {
+		writeError(w, 400, "Choose a process and a signal (term or kill). Refresh if the list is old.")
+		return
+	}
+	if helper.ProtectedProcess(req.Name) {
+		s.auditReq(r, "action.end_process", target, "refused", "protected process")
+		writeError(w, 403, "Spudshell and Tailscale processes cannot be ended from the UI.")
+		return
+	}
+	if s.Helper == nil || !s.Helper.Available() {
+		s.auditReq(r, "action.end_process", target, "failed", "helper unavailable")
+		writeError(w, 503, "The privileged helper is not running on this device.")
+		return
+	}
+	// The helper re-checks everything against the live process; this only gives clear messages.
+	var res helper.SignalResult
+	if err := s.Helper.Call(ctx, helper.OpSignalProc, helper.SignalParams{PID: req.PID, StartTicks: req.StartTicks, Signal: req.Signal}, &res); err != nil {
+		s.auditReq(r, "action.end_process", target, "failed", err.Error())
+		writeError(w, 502, "The helper refused: "+err.Error())
+		return
+	}
+	target = fmt.Sprintf("%s (pid %d)", res.Name, res.PID)
+	detail := "SIG" + strings.ToUpper(req.Signal)
+	switch {
+	case res.DryRun:
+		detail += "; helper dry-run: no signal sent"
+	case res.Exited:
+		detail += "; exited"
+	default:
+		detail += "; still running"
+	}
+	s.auditReq(r, "action.end_process", target, "ok", detail)
+	go s.Collectors.RunByName(context.Background(), "processes")
+	writeJSON(w, 200, res)
+}
+
 var _ = sql.ErrNoRows

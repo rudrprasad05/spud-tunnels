@@ -14,6 +14,7 @@ import (
 	"github.com/spud/spudshell/internal/collectors"
 	"github.com/spud/spudshell/internal/helper"
 	"github.com/spud/spudshell/internal/identity"
+	"github.com/spud/spudshell/internal/settings"
 	"github.com/spud/spudshell/internal/transport"
 )
 
@@ -85,8 +86,12 @@ func (s *Server) registerDeviceRoutes(m *http.ServeMux) {
 	m.HandleFunc("PUT /settings", s.devSettingsPut)
 	m.HandleFunc("PUT /settings/optins/{key}", s.devOptin)
 	m.HandleFunc("GET /restart-allowlist", s.devAllowlist)
+	m.HandleFunc("GET /wol", s.devWoLGet)
+	m.HandleFunc("PUT /wol", s.devWoLPut)
+	m.HandleFunc("POST /wol/send", s.devWoLSend)
 	m.HandleFunc("POST /actions/reboot", s.devReboot)
 	m.HandleFunc("POST /actions/restart-unit", s.devRestartUnit)
+	m.HandleFunc("POST /actions/end-process", s.devEndProcess)
 	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { writeError(w, 404, "no such device route") })
 }
 
@@ -291,7 +296,7 @@ func (s *Server) devSeries(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) devProcesses(w http.ResponseWriter, r *http.Request) {
 	c := s.collection("processes")
-	out := map[string]any{"collection": c}
+	out := map[string]any{"collection": c, "endEnabled": s.Settings.Get(r.Context()).On(settings.EndProcess)}
 	if c.usable() {
 		var p collectors.ProcessSnapshot
 		if ts, ok := collectors.LatestSnapshot(r.Context(), s.DB, "processes", &p); ok {

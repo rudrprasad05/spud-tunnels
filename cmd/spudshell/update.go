@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"time"
 
@@ -170,6 +171,14 @@ func cmdUninstall(args []string) error {
 		}
 	}
 	run("systemctl", "disable", "--now", "spudshell-agent.service", "spudshell-helper.service")
+	// Wake-on-LAN re-arm units (spudshell-wol@<iface>). The NIC keeps its
+	// current setting until the next boot.
+	if links, _ := filepath.Glob("/etc/systemd/system/multi-user.target.wants/spudshell-wol@*.service"); len(links) > 0 {
+		for _, l := range links {
+			run("systemctl", "disable", "--", filepath.Base(l))
+		}
+	}
+	_ = os.Remove("/etc/systemd/system/spudshell-wol@.service")
 	for _, f := range []string{"/etc/systemd/system/spudshell-agent.service", "/etc/systemd/system/spudshell-helper.service",
 		"/usr/local/bin/spudshell-agent", "/usr/local/bin/spudshell-helper"} {
 		_ = os.Remove(f)

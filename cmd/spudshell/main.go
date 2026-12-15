@@ -33,6 +33,7 @@ import (
 	"github.com/spud/spudshell/internal/statedir"
 	"github.com/spud/spudshell/internal/transport"
 	tsport "github.com/spud/spudshell/internal/transport/tailscale"
+	"github.com/spud/spudshell/internal/wol"
 )
 
 var version = "dev"
@@ -70,6 +71,8 @@ func main() {
 		err = cmdUpdate(args)
 	case "uninstall":
 		err = cmdUninstall(args)
+	case "wake":
+		err = cmdWake(args)
 	case "help", "-h", "--help":
 		usage()
 		return
@@ -133,6 +136,7 @@ func usage() {
   pair                         print a single-use pairing code for another device
   join <address>               pair this device with a hub (asks for the code)
   device list|rename|remove    manage devices in the fleet
+  wake <device|target|MAC>     send a Wake-on-LAN packet from this device to its LAN
   auth reset                   reset the owner's credentials (root)
   actions allow-restart <unit> | deny-restart <unit> | list   edit the restart allowlist (root)
   status                       show this device's state
@@ -389,7 +393,17 @@ func cmdJoin(args []string) error {
 	if fs.NArg() != 1 {
 		return errors.New("usage: spudshell join [--name N] <hub-address>   (the code is asked for; never put it on the command line)")
 	}
-	hub := fs.Arg(0)
+	hub := strings.TrimSpace(fs.Arg(0))
+	// Accept a pasted URL such as https://host:7443/ as well as host[:port].
+	if i := strings.Index(hub, "://"); i >= 0 {
+		hub = hub[i+3:]
+	}
+	if i := strings.IndexAny(hub, "/?#"); i >= 0 {
+		hub = hub[:i]
+	}
+	if hub == "" {
+		return errors.New("the hub address is empty")
+	}
 	if _, _, err := net.SplitHostPort(hub); err != nil {
 		hub = net.JoinHostPort(hub, "7443")
 	}
@@ -428,6 +442,100 @@ func cmdJoin(args []string) error {
 	}
 	fmt.Printf("\nPaired with %q.\nCompare these fingerprints with the ones shown by the hub (`spudshell pair`):\n  hub:  %s\n  this: %s\n", res.HubName, res.HubFingerprint, res.OwnFingerprint)
 	fmt.Println("\nStart the agent on this device. Optional data collection stays off until you enable it in the UI.")
+	return nil
+}
+
+// ---- wake -------------------------------------------------------------------------------------------
+
+// cmdWake sends a magic packet from this device. A magic packet only reaches
+// this device's own LANs; waking across networks goes through the dashboard,
+// which picks an awake relay on the target's LAN.
+func cmdWake(args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: spudshell wake <device name|id> | <wake target name|id> | <MAC address>")
+	}
+	q := args[0]
+	if mac, err := wol.ParseMAC(q); err == nil {
+		return sendWake(fleet.Wake{Name: mac, MAC: mac}, nil)
+	}
+	n, err := openNode(false, "")
+	if err != nil {
+		return err
+	}
+	defer n.Close()
+	ctx := context.Background()
+	id := ""
+	peers, _ := n.Fleet.Peers(ctx)
+	for _, p := range peers {
+		if !p.Removed && (p.ID == q || strings.EqualFold(p.Name, q)) {
+			id = p.ID
+		}
+	}
+	if id == "" {
+		ts, _ := n.Fleet.WakeTargets(ctx)
+		for _, t := range ts {
+			if t.ID == q || strings.EqualFold(t.Name, q) {
+				id = t.ID
+			}
+		}
+	}
+	if id == "" {
+		return fmt.Errorf("no device or wake target %q in this fleet", q)
+	}
+	if id == n.Self.ID {
+		return errors.New("this device is awake: it is the one running this command")
+	}
+	wk, err := n.Fleet.ResolveWake(ctx, id)
+	if err != nil {
+		return err
+	}
+	err = sendWake(wk, func(other []string) error {
+		msg := fmt.Sprintf("%s sleeps on %s and this device is not on that network; a magic packet can't cross Tailscale", wk.Name, wk.Subnet)
+		if len(other) > 0 {
+			msg += ". Wake it from the dashboard, or run this on: " + strings.Join(other, ", ")
+		}
+		return errors.New(msg)
+	}(relayNames(ctx, n, wk)))
+	outcome := "ok"
+	if err != nil {
+		outcome = "failed"
+	}
+	n.Audit.Write(ctx, "cli", "", "wol.send", wk.Name, outcome, wk.MAC)
+	return err
+}
+
+func relayNames(ctx context.Context, n *node.Node, wk fleet.Wake) []string {
+	var out []string
+	for _, p := range n.Fleet.Relays(ctx, wk) {
+		if p.ID != n.Self.ID {
+			out = append(out, p.Name)
+		}
+	}
+	return out
+}
+
+// sendWake broadcasts on this device's LAN that matches wk.Subnet, or on all
+// of them when the subnet is unknown. offSubnet is returned when wk.Subnet is
+// known and this device is not on it.
+func sendWake(wk fleet.Wake, offSubnet error) error {
+	var dests []string
+	for _, ifc := range wol.Interfaces() {
+		if wk.Subnet == "" || wol.SameSubnet(ifc.Subnet, wk.Subnet) {
+			dests = append(dests, ifc.Broadcast)
+		}
+	}
+	if len(dests) == 0 {
+		if wk.Subnet != "" && offSubnet != nil {
+			return offSubnet
+		}
+		dests = []string{"255.255.255.255"}
+	}
+	for _, d := range dests {
+		if err := wol.Send(wk.MAC, d); err != nil {
+			return err
+		}
+	}
+	fmt.Printf("Sent a Wake-on-LAN packet for %s (%s) to %s.\n", wk.Name, wk.MAC, strings.Join(dests, ", "))
 	return nil
 }
 

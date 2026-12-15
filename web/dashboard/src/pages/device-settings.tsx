@@ -21,6 +21,7 @@ import { DevicePage } from "@/components/kana/device-page";
 import { useDirty } from "@/components/kana/dirty-guard";
 import { QueryBoundary } from "@/components/kana/collection";
 import { Panel } from "@/components/kana/page";
+import { WoLPanel } from "@/components/kana/wol-panel";
 import { useCurrentDevice } from "@/hooks/use-device";
 import * as api from "@/lib/api";
 import type { CatalogEntry, DeviceSettings } from "@/lib/api";
@@ -32,7 +33,11 @@ const schema = z.object({
 });
 type Form = z.infer<typeof schema>;
 
-const LABEL: Record<string, string> = { reboot: "Reboot from the UI", restart: "Restart allowlisted units" };
+const LABEL: Record<string, string> = {
+  reboot: "Reboot from the UI",
+  restart: "Restart allowlisted units",
+  end_process: "End processes",
+};
 
 function Source({
   s,
@@ -210,6 +215,7 @@ function Body({ s, id }: { s: DeviceSettings; id: string }) {
           ) : null}
         </div>
       </Panel>
+      <WoLPanel id={id} />
       <Panel
         title="Retention and storage"
         description={`Using ${formatBytes(s.usage.databaseBytes)} of ${formatBytes(s.usage.quotaBytes)} (${s.usage.percent.toFixed(0)}%). The oldest data is removed first when the quota is reached; the audit log is never removed.`}

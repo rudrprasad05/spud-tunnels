@@ -217,6 +217,12 @@ func (s *Server) Dispatch(ctx context.Context, req Request) (any, error) {
 			return nil, err
 		}
 		return s.restart(ctx, p.Unit)
+	case OpSignalProc:
+		var p SignalParams
+		if err := decodeStrict(req.Params, &p); err != nil {
+			return nil, err
+		}
+		return s.signalProc(p)
 	case OpUnitStatus:
 		var p UnitParams
 		if err := decodeStrict(req.Params, &p); err != nil {
@@ -229,6 +235,12 @@ func (s *Server) Dispatch(ctx context.Context, req Request) (any, error) {
 			return nil, err
 		}
 		return s.docker(ctx, p)
+	case OpWoL:
+		var p WoLParams
+		if err := decodeStrict(req.Params, &p); err != nil {
+			return nil, err
+		}
+		return s.wol(ctx, p)
 	case OpDiskHealth:
 		var p DiskParams
 		if err := decodeStrict(req.Params, &p); err != nil {
