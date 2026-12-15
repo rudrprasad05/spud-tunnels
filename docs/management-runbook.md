@@ -1,13 +1,12 @@
 # Management runbook (Phase 1)
 
 **Source of truth:** [SRS v0.2](SRS.md)
-**Status:** Linux device management is implemented; this runbook still describes a few steps as the target. Where the code differs today:
-- The installer does not yet verify a signed manifest (checksum only) and does not prompt for data sources. `spudshell init --enable metrics,logs` or the device's Settings page turns sources on; everything starts **off**.
+**Status:** implemented on Linux. Differences from the text below:
+- The installer does not prompt for data sources. `spudshell init --enable metrics,logs` or the device's Settings page turns sources on; everything starts **off**.
 - `spudshell init` shows the TOTP QR and recovery codes but does not ask you to type a code back.
-- `spudshell update` and `spudshell uninstall` do not exist; the Updates page shows release status and **Install is unavailable**.
-- macOS collectors and the launchd units are not implemented.
-- Alert email delivery is not built; devices still evaluate and show alerts.
-- `make test-integration` (root, systemd, Docker, SMART) is not written.
+- Updates install automatically (Settings → Updates controls the switch and the wait); there is no separate maintenance window, and quiet-hours digests and per-rule mutes are not built.
+- macOS collectors and launchd units are not implemented.
+- `make test-integration` (root, systemd, Docker, SMART) is not written; the release flow was rehearsed by hand in a systemd container.
 
 [architecture.md §9](architecture.md#9-codebase-map-phase-1-implemented) maps the code.
 **Previous version:** [archive/v0.1/management-runbook.md](archive/v0.1/management-runbook.md), which covered the PostgreSQL and control-plane portal.
@@ -134,7 +133,7 @@ Spudshell updates itself. Normally you don't need to do anything.
 CLI equivalents:
 
 ```text
-spudshell update check | status | apply | rollback | pin | unpin | skip <version>
+spudshell update check | status | apply [--force] [version] | rollback
 ```
 
 ## 9. Reboot

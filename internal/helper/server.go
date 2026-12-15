@@ -36,8 +36,19 @@ type Server struct {
 	Restart func(ctx context.Context, unit string) error
 	// PeerUID extracts the connecting uid; tests replace it.
 	PeerUID func(c net.Conn) (uint32, error)
+	// Updates performs self-update; nil means a default Updater.
+	Updates *Updater
 
 	mu sync.Mutex
+}
+
+func (s *Server) updater() *Updater {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Updates == nil {
+		s.Updates = &Updater{Version: s.Version, Log: s.Log, DryRun: s.DryRun}
+	}
+	return s.Updates
 }
 
 func (s *Server) defaults() {
@@ -82,6 +93,14 @@ func (s *Server) Listen(ctx context.Context, path string) error {
 		return err
 	}
 	_ = os.Chmod(path, 0o660)
+	// The agent runs as the service account; it must be able to connect.
+	// Every connection is still checked against AllowUID (SO_PEERCRED).
+	if os.Geteuid() == 0 && s.AllowUID != 0 {
+		if err := os.Chown(path, int(s.AllowUID), -1); err != nil {
+			ln.Close()
+			return fmt.Errorf("cannot hand the socket to uid %d: %w", s.AllowUID, err)
+		}
+	}
 	go func() { <-ctx.Done(); ln.Close() }()
 	return s.Serve(ln)
 }
@@ -224,6 +243,29 @@ func (s *Server) Dispatch(ctx context.Context, req Request) (any, error) {
 		return s.readAuth(ctx, p)
 	case OpReadSockets:
 		return s.readSockets()
+	case OpUpdateStatus:
+		if err := decodeStrict(req.Params, &struct{}{}); err != nil {
+			return nil, err
+		}
+		return s.updater().Status(), nil
+	case OpUpdateReady:
+		var p UpdateReadyParams
+		if err := decodeStrict(req.Params, &p); err != nil || p.Version == "" || len(p.Version) > 64 {
+			return nil, fmt.Errorf("%w: version is required", ErrRefused)
+		}
+		s.updater().Ready(p.Version)
+		return map[string]any{"ok": true}, nil
+	case OpUpdateApply:
+		var p UpdateApplyParams
+		if err := decodeStrict(req.Params, &p); err != nil {
+			return nil, err
+		}
+		return s.updater().Apply(p)
+	case OpUpdateRollback:
+		if err := decodeStrict(req.Params, &struct{}{}); err != nil {
+			return nil, err
+		}
+		return s.updater().Rollback(ctx)
 	}
 	return nil, fmt.Errorf("%w: unknown operation", ErrRefused)
 }

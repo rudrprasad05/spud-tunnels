@@ -57,11 +57,16 @@ type Settings struct {
 	CommandLines  bool            `json:"commandLines"`
 	LogFiles      []string        `json:"logFiles"`
 	UpdateChannel string          `json:"updateChannel"`
-	Confirmed     bool            `json:"setupConfirmed"`
+	// AutoUpdate installs new releases automatically (default on).
+	AutoUpdate bool `json:"autoUpdate"`
+	// UpdateDelayHours waits this long after a release is published before
+	// installing it automatically: 0 on a canary device, more on the rest.
+	UpdateDelayHours int  `json:"updateDelayHours"`
+	Confirmed        bool `json:"setupConfirmed"`
 }
 
 func Defaults() Settings {
-	return Settings{Optins: map[string]bool{}, RetentionDays: 7, QuotaMB: 512, LogFiles: []string{}, UpdateChannel: "stable"}
+	return Settings{Optins: map[string]bool{}, RetentionDays: 7, QuotaMB: 512, LogFiles: []string{}, UpdateChannel: "stable", AutoUpdate: true}
 }
 
 type Store struct {

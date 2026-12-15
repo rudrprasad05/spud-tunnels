@@ -7,10 +7,10 @@ VERSION ?= dev
 LDFLAGS := -X main.version=$(VERSION)
 export GOCACHE := $(ROOT)/.cache/go-build
 
-.PHONY: help setup dev dev-web dev-agents ui fmt lint check test test-integration build clean
+.PHONY: help setup dev dev-web dev-agents ui fmt lint check test test-integration build release-local clean
 
 help:
-	@printf '%s\n' "make setup             install dashboard dependencies" "make dev               two local agents (loopback, separate state) plus the dashboard dev server" "make dev-web           dashboard dev server only" "make ui                build the dashboard and embed it in internal/webui/dist" "make fmt / lint / check format, vet + tsc + eslint" "make test              Go unit tests (no root, no Docker)" "make test-integration  root/systemd/Docker/SMART/helper tests (see docs/development.md)" "make build             dashboard + agent, helper and CLI binaries in bin/" "make clean             remove build output"
+	@printf '%s\n' "make setup             install dashboard dependencies" "make dev               two local agents (loopback, separate state) plus the dashboard dev server" "make dev-web           dashboard dev server only" "make ui                build the dashboard and embed it in internal/webui/dist" "make fmt / lint / check format, vet + tsc + eslint" "make test              Go unit tests (no root, no Docker)" "make test-integration  root/systemd/Docker/SMART/helper tests (see docs/development.md)" "make build             dashboard + agent, helper and CLI binaries in bin/" "make release-local VERSION=vX.Y.Z  release artifacts in dist/ (unsigned)" "make clean             remove build output"
 
 setup:
 	@bash scripts/setup.sh
@@ -48,6 +48,10 @@ build: ui
 	@go build -buildvcs=false -ldflags "$(LDFLAGS)" -o "$(BIN_DIR)/spudshell-helper" ./cmd/spudshell-helper
 	@go build -buildvcs=false -ldflags "$(LDFLAGS)" -o "$(BIN_DIR)/spudshell" ./cmd/spudshell
 
+# Unsigned release artifacts in dist/ exactly as CI builds them (sign with scripts/release/sign.sh).
+release-local: ui
+	@bash scripts/release/build.sh "$(if $(filter dev,$(VERSION)),v0.0.0-local,$(VERSION))"
+
 clean:
-	@rm -rf "$(BIN_DIR)" "$(DASHBOARD_DIR)/build"
+	@rm -rf "$(BIN_DIR)" "$(DASHBOARD_DIR)/build" "$(ROOT)/dist"
 	@find "$(UI_DIST)" -mindepth 1 ! -name .gitkeep -delete

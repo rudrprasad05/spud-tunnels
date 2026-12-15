@@ -20,3 +20,6 @@ internal/webui/dist/*
 web/dashboard/build/
 web/dashboard/node_modules/
 web/dashboard/.svelte-kit/
+
+# Release artifacts
+dist/

@@ -64,6 +64,8 @@ func (s *Server) registerDeviceRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /incidents", s.devIncidents)
 	m.HandleFunc("GET /updates", s.devUpdates)
 	m.HandleFunc("POST /updates/check", s.devUpdatesCheck)
+	m.HandleFunc("POST /updates/install", s.devUpdatesInstall)
+	m.HandleFunc("POST /updates/rollback", s.devUpdatesRollback)
 	m.HandleFunc("GET /audit", s.devAudit)
 	m.HandleFunc("GET /diagnostics", s.devDiagnostics)
 	m.HandleFunc("GET /diagnostics/bundle", s.devBundle)
@@ -595,7 +597,7 @@ func (s *Server) devIncidents(w http.ResponseWriter, r *http.Request) {
 		rules = append(rules, map[string]any{"rule": ru, "active": cfg.On(ru.Source)})
 	}
 	writeJSON(w, 200, map[string]any{"firing": firing, "history": hist, "rules": rules,
-		"delivery": map[string]string{"state": "not-configured", "note": "Alert emails are configured in fleet settings. Incidents are still evaluated and shown here."}})
+		"delivery": s.deliveryState(r.Context())})
 }
 
 func (s *Server) devUpdates(w http.ResponseWriter, r *http.Request) {
@@ -608,6 +610,45 @@ func (s *Server) devUpdatesCheck(w http.ResponseWriter, r *http.Request) {
 	st, err := s.Updates.Check(r.Context(), cfg.UpdateChannel)
 	s.auditReq(r, "update.check", cfg.UpdateChannel, outcome(err), errText(err))
 	writeJSON(w, 200, map[string]any{"status": st, "ok": err == nil})
+}
+
+func (s *Server) devUpdatesInstall(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Force bool `json:"force"`
+	}
+	if r.ContentLength > 0 {
+		if err := decode(r, &req); err != nil {
+			writeError(w, 400, err.Error())
+			return
+		}
+	}
+	cfg := s.Settings.Get(r.Context())
+	st, err := s.Updates.Install(r.Context(), cfg.UpdateChannel, req.Force)
+	s.auditReq(r, "update.install", st.Latest, outcome(err), errText(err))
+	if err != nil {
+		writeError(w, 409, err.Error())
+		return
+	}
+	writeJSON(w, 202, st)
+}
+
+func (s *Server) devUpdatesRollback(w http.ResponseWriter, r *http.Request) {
+	err := s.Updates.Rollback(r.Context())
+	s.auditReq(r, "update.rollback", s.Build.Version, outcome(err), errText(err))
+	if err != nil {
+		writeError(w, 409, err.Error())
+		return
+	}
+	cfg := s.Settings.Get(r.Context())
+	writeJSON(w, 202, s.Updates.Status(r.Context(), cfg.UpdateChannel))
+}
+
+func (s *Server) deliveryState(ctx context.Context) map[string]string {
+	if s.Notify == nil {
+		return map[string]string{"state": "not-configured", "note": "Alert email delivery is not available in this build."}
+	}
+	d := s.Notify.Status(ctx)
+	return map[string]string{"state": d.State, "note": d.Note}
 }
 
 func errText(err error) string {

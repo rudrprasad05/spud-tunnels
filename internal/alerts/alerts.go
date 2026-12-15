@@ -46,6 +46,16 @@ var Rules = []Rule{
 	{"cert_expiry", "Certificate expiry", "A certificate is within its warning or failure window.", "services", nil, 0},
 	{"disk_health", "Disk health", "SMART/NVMe health failed or the disk is worn out.", "disk_health", nil, 0},
 	{"reboot_required", "Reboot required", "Updates are installed but a reboot is pending.", "os_updates", nil, 0},
+	{"update_failed", "Spudshell update failed", "The last automatic update failed or failed its health check and was rolled back. The release is held back on this device.", "", nil, 0},
+	{"device_offline", "Device offline", "Another device in the fleet stopped answering. Exactly one online device (the one with the lowest ID) raises it.", "", nil, 0},
+}
+
+// PeerView is what the evaluator needs to know about another device.
+type PeerView struct {
+	ID, Name string
+	Online   bool // reachable from here, or seen by another peer
+	Offline  bool // not seen by anyone for longer than the offline threshold
+	LastSeen int64
 }
 
 // Finding is one condition that is currently true.
@@ -80,6 +90,9 @@ type Evaluator struct {
 	// OnTransition is the seam for delivery (M6). Nil in this milestone.
 	OnTransition func(context.Context, Transition)
 	Now          func() time.Time
+	// Fleet reports this device's ID and the other devices. Nil disables
+	// the device_offline rule.
+	Fleet func(ctx context.Context) (self string, peers []PeerView)
 }
 
 const freshness = 5 * time.Minute
@@ -161,6 +174,46 @@ func (e *Evaluator) Evaluate(ctx context.Context) ([]Transition, error) {
 			if o.RebootRequired != nil && *o.RebootRequired {
 				findings = append(findings, Finding{"reboot_required", "", Warning, "A reboot is required to finish installing updates", nil})
 			}
+		}
+	}
+	if e.Env.Helper != nil {
+		var st helper.UpdateState
+		hctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		err := e.Env.Helper.Call(hctx, helper.OpUpdateStatus, struct{}{}, &st)
+		cancel()
+		if err == nil {
+			evaluated["update_failed"] = true
+			if st.State == "rolled_back" || st.State == "failed" {
+				what := "failed"
+				if st.State == "rolled_back" {
+					what = "was rolled back"
+				}
+				findings = append(findings, Finding{"update_failed", st.Version, Warning, fmt.Sprintf("Update to Spudshell %s %s: %s", st.Version, what, st.Error), nil})
+			}
+		}
+	}
+	if e.Fleet != nil {
+		self, peers := e.Fleet(ctx)
+		leader := true
+		for _, p := range peers {
+			if p.Online && p.ID < self {
+				leader = false
+			}
+		}
+		if leader {
+			evaluated["device_offline"] = true
+			for _, p := range peers {
+				if p.Offline {
+					msg := fmt.Sprintf("Device %s is offline", p.Name)
+					if p.LastSeen > 0 {
+						msg += fmt.Sprintf(" (last seen %s)", time.Unix(p.LastSeen, 0).UTC().Format("2006-01-02 15:04 UTC"))
+					}
+					findings = append(findings, Finding{"device_offline", p.Name, Critical, msg, nil})
+				}
+			}
+		} else {
+			// Another device is responsible now; drop ours without emailing.
+			_, _ = e.Env.DB.ExecContext(ctx, `UPDATE incidents SET state='resolved',resolved_at=? WHERE rule='device_offline' AND state='firing'`, e.now().Unix())
 		}
 	}
 	// Rules whose source is off resolve their incidents (nothing is left firing

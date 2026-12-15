@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, phase1-management]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.25.x"   # latest patch: govulncheck flags older standard libraries
+          check-latest: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/dashboard/package-lock.json
+
+      - name: Install dashboard dependencies
+        run: npm ci
+        working-directory: web/dashboard
+
+      - name: Format
+        run: |
+          out="$(gofmt -l ./cmd ./internal ./phase2)"
+          if [ -n "$out" ]; then echo "gofmt needed:"; echo "$out"; exit 1; fi
+
+      - name: Lint (go vet, tsc, eslint)
+        run: |
+          go vet ./cmd/... ./internal/... ./phase2/...
+          npm run check --prefix web/dashboard
+
+      - name: Unit tests
+        run: go test -count=1 ./cmd/... ./internal/... ./phase2/...
+
+      - name: Build dashboard and embed
+        run: make ui
+
+      - name: Cross-build every platform
+        run: |
+          for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+            echo "== $p"
+            CGO_ENABLED=0 GOOS=${p%/*} GOARCH=${p#*/} go build -trimpath -tags release -o /dev/null ./cmd/...
+          done
+
+      - name: Release build rehearsal (unsigned)
+        run: scripts/release/build.sh v0.0.0-ci
+
+      - name: Installer syntax
+        run: bash -n scripts/install-release.sh
+
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./cmd/... ./internal/...
+
+      - name: npm audit (production dependencies)
+        run: npm audit --omit=dev --audit-level=high
+        working-directory: web/dashboard

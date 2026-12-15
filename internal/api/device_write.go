@@ -498,6 +498,7 @@ func (s *Server) settingsView(ctx context.Context) map[string]any {
 	return map[string]any{
 		"displayName": s.Self.DisplayName, "optins": cfg.Optins, "catalog": settings.Catalog, "retentionDays": cfg.RetentionDays,
 		"quotaMb": cfg.QuotaMB, "commandLines": cfg.CommandLines, "logFiles": cfg.LogFiles, "updateChannel": cfg.UpdateChannel,
+		"autoUpdate": cfg.AutoUpdate, "updateDelayHours": cfg.UpdateDelayHours,
 		"estimateBytes": settings.EstimateBytes(cfg), "usage": collectors.MeasureUsage(ctx, s.DB, cfg),
 		"collectors": s.Collectors.Reports(), "setupConfirmed": cfg.Confirmed,
 	}
@@ -514,6 +515,8 @@ type settingsPut struct {
 	CommandLines  *bool     `json:"commandLines"`
 	LogFiles      *[]string `json:"logFiles"`
 	UpdateChannel *string   `json:"updateChannel"`
+	AutoUpdate    *bool     `json:"autoUpdate"`
+	UpdateDelay   *int      `json:"updateDelayHours"`
 }
 
 func (s *Server) devSettingsPut(w http.ResponseWriter, r *http.Request) {
@@ -566,6 +569,18 @@ func (s *Server) devSettingsPut(w http.ResponseWriter, r *http.Request) {
 		}
 		cfg.UpdateChannel = *req.UpdateChannel
 		changed = append(changed, "channel")
+	}
+	if req.AutoUpdate != nil {
+		cfg.AutoUpdate = *req.AutoUpdate
+		changed = append(changed, "autoUpdate")
+	}
+	if req.UpdateDelay != nil {
+		if *req.UpdateDelay < 0 || *req.UpdateDelay > 24*14 {
+			writeError(w, 400, "the update delay must be between 0 and 336 hours")
+			return
+		}
+		cfg.UpdateDelayHours = *req.UpdateDelay
+		changed = append(changed, "updateDelay")
 	}
 	if err := s.Settings.Save(ctx, cfg); err != nil {
 		writeError(w, 500, "could not save settings")

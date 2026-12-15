@@ -51,6 +51,7 @@ func (s *Server) diagnostics(ctx context.Context) map[string]any {
 	if boot > 0 {
 		uptime = s.now().Unix() - boot
 	}
+	upd := s.Updates.Status(ctx, cfg.UpdateChannel)
 	return map[string]any{
 		"format": DiagnosticsFormat, "generatedAt": s.now().UTC().Format(time.RFC3339),
 		"device": map[string]any{"id": s.Self.ID, "name": s.Self.DisplayName, "fingerprint": fingerprintOf(s.Self.PublicKey)},
@@ -64,9 +65,9 @@ func (s *Server) diagnostics(ctx context.Context) map[string]any {
 		"transport":     tsList,
 		"peers":         peers,
 		"recentErrors":  recent.Entries,
-		"alertDelivery": map[string]string{"state": "not-configured", "note": "Alert email delivery is not set up yet; incidents are still evaluated on this device."},
-		"updates":       s.Updates.Status(ctx, cfg.UpdateChannel),
-		"updateHistory": []any{},
+		"alertDelivery": s.deliveryState(ctx),
+		"updates":       upd,
+		"updateHistory": upd.History,
 	}
 }
 

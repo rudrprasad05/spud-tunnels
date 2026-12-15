@@ -30,7 +30,8 @@ const (
 )
 
 // Ops lists every operation the helper accepts. Anything else is refused.
-var Ops = []string{OpReboot, OpRestartUnit, OpDockerQuery, OpDiskHealth, OpReadAuth, OpReadSockets, OpUnitStatus}
+var Ops = []string{OpReboot, OpRestartUnit, OpDockerQuery, OpDiskHealth, OpReadAuth, OpReadSockets, OpUnitStatus,
+	OpUpdateStatus, OpUpdateReady, OpUpdateApply, OpUpdateRollback}
 
 type Hello struct {
 	Hello   int      `json:"hello"`

@@ -1,0 +1,18 @@
+# Changelog
+
+## Unreleased (first release: v0.3.0)
+
+### Added
+- Self-update: agents check for signed releases hourly and install them through the root helper, with signature and checksum verification, a post-restart health gate, automatic rollback and per-device "held back" versions. Owner controls on the Updates page and `spudshell update status|check|apply|rollback`.
+- Per-device automatic-update switch and install delay (canary rollout); fleet rollout overview.
+- Tag-triggered release workflow (build, sign, attest, publish) and CI workflow.
+- Signed-manifest installer: `curl -fsSL https://github.com/rudrprasad05/spud-tunnels/releases/latest/download/install.sh | sudo bash`.
+- Alert email through Resend: fleet-wide encrypted configuration, test email, minimum severity, daily cap, retry with backoff.
+- Alerts: `device_offline` (raised by exactly one online device) and `update_failed`.
+- `spudshell uninstall [--purge]`; `sudo spudshell init`/`join` now start the agent; `doctor` checks the release server and update state.
+
+### Fixed
+- CPU and other temperatures from `/sys/class/hwmon` (coretemp, k10temp, nvme, ...) are now collected; previously only thermal zones were read.
+- The helper socket is handed to the service account; the agent could not reach the helper on installed devices.
+- macOS builds compile again (portable `uname`).
+- The updater keeps running while Tailscale is down.

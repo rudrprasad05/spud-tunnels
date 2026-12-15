@@ -1,0 +1,83 @@
+name: Release
+
+# Pushing a tag vX.Y.Z (or vX.Y.Z-rc.N for a pre-release) builds, signs and
+# publishes a release. Every installed device sees it within about an hour and
+# installs it automatically (verified, health-checked, rolled back on failure).
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write      # create the release
+  id-token: write      # provenance attestation
+  attestations: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    environment: release   # holds RELEASE_SIGNING_KEY; add required reviewers here for a manual gate
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.25.x"   # latest patch: govulncheck flags older standard libraries
+          check-latest: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/dashboard/package-lock.json
+
+      - name: Check the tag
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "bad tag $tag"; exit 1; }
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+
+      - name: Test
+        run: |
+          npm ci --prefix web/dashboard
+          go vet ./cmd/... ./internal/...
+          npm run check --prefix web/dashboard
+          go test -count=1 ./cmd/... ./internal/...
+
+      - name: Build
+        run: |
+          make ui
+          scripts/release/build.sh "$TAG" linux/amd64 linux/arm64
+
+      - name: Sign the manifest
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          [ -n "$RELEASE_SIGNING_KEY" ] || { echo "RELEASE_SIGNING_KEY secret is not set"; exit 1; }
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key"
+          scripts/release/sign.sh "$key"
+
+      - name: Provenance attestation
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/manifest.json
+            dist/install.sh
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=""
+          [[ "$TAG" == *-* ]] && pre="--prerelease"
+          notes="Install: \`curl -fsSL https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/install.sh | sudo bash\`
+          Installed devices update themselves automatically."
+          gh release create "$TAG" --title "$TAG" --generate-notes --notes "$notes" $pre \
+            dist/*.tar.gz dist/manifest.json dist/manifest.json.sig dist/install.sh dist/SHA256SUMS

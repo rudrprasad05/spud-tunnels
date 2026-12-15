@@ -1,11 +1,12 @@
 [Unit]
-Description=Spudshell privileged helper (typed local operations only)
+Description=Spudshell privileged helper (typed local operations and self-update)
 Before=spudshell-agent.service
 
 [Service]
 Type=simple
 ExecStart=/usr/local/bin/spudshell-helper -socket /run/spudshell/helper.sock -user spudshell
-Restart=on-failure
+Restart=always
+RestartSec=2s
 RuntimeDirectory=spudshell
 RuntimeDirectoryMode=0755
 Environment=SPUDSHELL_ALLOWLIST_FILE=/etc/spudshell/restart-allowlist

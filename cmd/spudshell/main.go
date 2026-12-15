@@ -12,8 +12,11 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
+	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -25,6 +28,7 @@ import (
 	"github.com/spud/spudshell/internal/helper"
 	"github.com/spud/spudshell/internal/identity"
 	"github.com/spud/spudshell/internal/node"
+	"github.com/spud/spudshell/internal/release"
 	"github.com/spud/spudshell/internal/settings"
 	"github.com/spud/spudshell/internal/statedir"
 	"github.com/spud/spudshell/internal/transport"
@@ -62,6 +66,10 @@ func main() {
 		err = cmdDoctor(args)
 	case "logs":
 		err = cmdLogs(args)
+	case "update":
+		err = cmdUpdate(args)
+	case "uninstall":
+		err = cmdUninstall(args)
 	case "help", "-h", "--help":
 		usage()
 		return
@@ -69,10 +77,53 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
+	afterRoot(os.Args[1], err)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
 	}
+}
+
+// afterRoot runs after a command executed as root on an installed device: it
+// gives the system state directory back to the service account (files the
+// command created are root-owned otherwise) and, after init or join, starts
+// the agent.
+func afterRoot(cmd string, cmdErr error) {
+	if os.Geteuid() != 0 || runtime.GOOS != "linux" || os.Getenv(statedir.EnvVar) != "" {
+		return
+	}
+	dir := statedir.Resolve()
+	u, err := user.Lookup("spudshell")
+	if err != nil {
+		return
+	}
+	st, err := os.Stat(dir)
+	if err != nil {
+		return
+	}
+	sys, ok := st.Sys().(*syscall.Stat_t)
+	if !ok || strconv.Itoa(int(sys.Uid)) != u.Uid {
+		return // not the installed layout (the installer creates it owned by spudshell)
+	}
+	uid, _ := strconv.Atoi(u.Uid)
+	gid, _ := strconv.Atoi(u.Gid)
+	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err == nil {
+			_ = os.Lchown(p, uid, gid)
+		}
+		return nil
+	})
+	if cmdErr != nil || (cmd != "init" && cmd != "join") {
+		return
+	}
+	if _, err := os.Stat("/etc/systemd/system/spudshell-agent.service"); err != nil {
+		return
+	}
+	if out, err := exec.Command("systemctl", "enable", "--now", "spudshell-agent.service").CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "could not start the agent: %s\nStart it with: sudo systemctl enable --now spudshell-agent\n", strings.TrimSpace(string(out)))
+		return
+	}
+	fmt.Println("The Spudshell agent is running. Open https://<this-device>.<your-tailnet>.ts.net:7443 from any device on your tailnet.")
 }
 
 func usage() {
@@ -87,6 +138,8 @@ func usage() {
   status                       show this device's state
   doctor                       check this device and suggest fixes
   logs [-n N]                  show recent agent logs
+  update status|check|apply|rollback   show, check, install (root) or roll back (root) Spudshell updates
+  uninstall [--purge] [--yes]  remove Spudshell from this device (root); --purge also deletes its data
   version`)
 }
 
@@ -620,6 +673,17 @@ func cmdDoctor(args []string) error {
 	}
 	c := helper.NewClient("")
 	check("privileged helper is running ("+c.Socket+")", c.Available(), "start spudshell-helper (Docker, disk health, reboot and security events need it)")
+	rctx, rcancel := context.WithTimeout(context.Background(), 15*time.Second)
+	_, err = release.NewSource().List(rctx)
+	rcancel()
+	check("release server reachable (automatic updates)", err == nil, fmt.Sprint(err))
+	if c.Available() {
+		var us helper.UpdateState
+		if helperCall(helper.OpUpdateStatus, struct{}{}, &us) == nil {
+			check("self-update is available", us.Supported, us.Reason)
+			check("last update did not fail", us.State != "failed" && us.State != "rolled_back", "see `spudshell update status`: "+us.Error)
+		}
+	}
 	_, err = exec.LookPath("smartctl")
 	check("smartctl is installed (disk health)", err == nil, "install smartmontools to enable disk health")
 	if !ok {

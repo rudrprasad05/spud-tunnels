@@ -1,192 +1,216 @@
-// Package updates reports Spudshell's own update status: installed version,
-// the newest release on the device's channel (from GitHub Releases) and the
-// last check. Installing is milestone M8; until then the status says so
-// honestly instead of faking success.
+// Package updates is the agent side of self-update: it checks the release
+// channel, shows the status, and asks the privileged helper to install a
+// newer version. The helper downloads and verifies the signed release itself,
+// swaps the binaries, health-checks the restarted agent and rolls back on
+// failure (see internal/helper/update.go).
 package updates
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
-	"net/http"
-	"os"
-	"strconv"
-	"strings"
+	"log/slog"
+	"math/rand/v2"
 	"time"
 
+	"github.com/spud/spudshell/internal/helper"
+	"github.com/spud/spudshell/internal/release"
+	"github.com/spud/spudshell/internal/settings"
 	"github.com/spud/spudshell/internal/store"
 )
 
-// DefaultAPI is the GitHub Releases API for the project. SPUDSHELL_RELEASES_API
-// overrides it (tests and local release servers).
-const DefaultAPI = "https://api.github.com/repos/spudshell/spudshell/releases"
-
 type Status struct {
-	Installed        string `json:"installedVersion"`
-	Channel          string `json:"channel"`
-	Latest           string `json:"latestVersion,omitempty"`
-	LatestURL        string `json:"latestUrl,omitempty"`
-	Published        string `json:"publishedAt,omitempty"`
-	CheckedAt        int64  `json:"lastChecked,omitempty"`
-	LastError        string `json:"lastError,omitempty"`
-	UpdateAvailable  bool   `json:"updateAvailable"`
-	InstallAvailable bool   `json:"installAvailable"`
-	InstallNote      string `json:"installNote"`
-	AutoUpdate       bool   `json:"autoUpdate"`
+	Installed        string               `json:"installedVersion"`
+	Channel          string               `json:"channel"`
+	Latest           string               `json:"latestVersion,omitempty"`
+	LatestURL        string               `json:"latestUrl,omitempty"`
+	Published        string               `json:"publishedAt,omitempty"`
+	CheckedAt        int64                `json:"lastChecked,omitempty"`
+	LastError        string               `json:"lastError,omitempty"`
+	UpdateAvailable  bool                 `json:"updateAvailable"`
+	InstallAvailable bool                 `json:"installAvailable"`
+	InstallNote      string               `json:"installNote"`
+	AutoUpdate       bool                 `json:"autoUpdate"`
+	DelayHours       int                  `json:"delayHours"`
+	NextAutoInstall  int64                `json:"nextAutoInstall,omitempty"`
+	Install          *helper.UpdateState  `json:"install,omitempty"`
+	History          []helper.UpdateEvent `json:"history"`
 }
 
-const installNote = "Installing updates from the UI is not available in this build yet. Install new versions with the installer or your package workflow; checking for new releases works."
-
 type Checker struct {
-	DB      *store.DB
-	Version string
-	API     string
-	Client  *http.Client
-	Now     func() time.Time
+	DB       *store.DB
+	Version  string
+	Source   *release.Source
+	Helper   helper.Caller
+	Settings *settings.Store
+	Log      *slog.Logger
+	Now      func() time.Time
+	// Interval between automatic checks (default 1 hour, with jitter).
+	Interval time.Duration
 }
 
 func New(db *store.DB, version string) *Checker {
-	api := os.Getenv("SPUDSHELL_RELEASES_API")
-	if api == "" {
-		api = DefaultAPI
-	}
-	return &Checker{DB: db, Version: version, API: api, Client: &http.Client{Timeout: 15 * time.Second}, Now: time.Now}
+	return &Checker{DB: db, Version: version, Source: release.NewSource(), Now: time.Now, Interval: time.Hour}
 }
 
-// Status reads the stored result.
+func (c *Checker) helperState(ctx context.Context) (*helper.UpdateState, error) {
+	if c.Helper == nil {
+		return nil, helper.ErrUnavailable
+	}
+	var st helper.UpdateState
+	hctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := c.Helper.Call(hctx, helper.OpUpdateStatus, struct{}{}, &st); err != nil {
+		return nil, err
+	}
+	return &st, nil
+}
+
+// Status reads the stored check result and the helper's install state.
 func (c *Checker) Status(ctx context.Context, channel string) Status {
-	s := Status{Installed: c.Version, Channel: channel, InstallNote: installNote}
+	s := Status{Installed: c.Version, Channel: channel, History: []helper.UpdateEvent{}}
 	var ch string
 	_ = c.DB.QueryRowContext(ctx, `SELECT checked_at,channel,latest,url,published,error FROM update_status WHERE id=1`).Scan(&s.CheckedAt, &ch, &s.Latest, &s.LatestURL, &s.Published, &s.LastError)
 	if ch != channel && s.CheckedAt > 0 {
 		// The channel changed since the last check; the stored result is not for it.
 		s.Latest, s.LatestURL, s.Published, s.CheckedAt = "", "", "", 0
 	}
-	s.UpdateAvailable = s.Latest != "" && Newer(s.Latest, c.Version)
+	s.UpdateAvailable = s.Latest != "" && release.Newer(s.Latest, c.Version)
+	if c.Settings != nil {
+		cfg := c.Settings.Get(ctx)
+		s.AutoUpdate, s.DelayHours = cfg.AutoUpdate, cfg.UpdateDelayHours
+	}
+	hs, err := c.helperState(ctx)
+	switch {
+	case err != nil:
+		s.InstallNote = "The privileged helper is not reachable, so updates cannot be installed. Start spudshell-helper."
+	case !hs.Supported:
+		s.InstallNote = hs.Reason
+		s.Install, s.History = hs, hs.History
+	default:
+		s.Install, s.History = hs, hs.History
+		s.InstallAvailable = true
+		s.InstallNote = "Updates are signed, verified by the helper, health-checked and rolled back automatically if the new version fails."
+	}
+	if s.UpdateAvailable && s.AutoUpdate && s.InstallAvailable {
+		if t, ok := c.dueAt(s.Published, s.DelayHours); ok {
+			s.NextAutoInstall = t.Unix()
+		}
+	}
 	return s
 }
 
-type release struct {
-	Tag         string `json:"tag_name"`
-	Prerelease  bool   `json:"prerelease"`
-	Draft       bool   `json:"draft"`
-	HTMLURL     string `json:"html_url"`
-	PublishedAt string `json:"published_at"`
+func (c *Checker) dueAt(published string, delayHours int) (time.Time, bool) {
+	p, err := time.Parse(time.RFC3339, published)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return p.Add(time.Duration(delayHours) * time.Hour), true
 }
 
-// Check fetches the release list anonymously: no device identifiers are sent
-// (UPD-001) and the User-Agent carries only the product name.
+// Check fetches the release list. No device identifiers are sent (UPD-001).
 func (c *Checker) Check(ctx context.Context, channel string) (Status, error) {
-	req, _ := http.NewRequestWithContext(ctx, "GET", c.API+"?per_page=30", nil)
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "spudshell-update-check")
-	resp, err := c.Client.Do(req)
-	var rels []release
-	if err == nil {
-		defer resp.Body.Close()
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-		switch {
-		case resp.StatusCode == 404:
-			err = errors.New("no releases are published yet")
-		case resp.StatusCode != 200:
-			err = fmt.Errorf("the release server answered %d", resp.StatusCode)
-		default:
-			if e := json.Unmarshal(b, &rels); e != nil {
-				err = errors.New("the release server sent an unreadable answer")
-			}
-		}
-	} else {
-		err = errors.New("could not reach the release server")
-	}
+	rels, err := c.Source.List(ctx)
 	now := c.Now().Unix()
 	if err != nil {
 		_, _ = c.DB.ExecContext(ctx, `UPDATE update_status SET checked_at=?,channel=?,error=? WHERE id=1`, now, channel, err.Error())
 		return c.Status(ctx, channel), err
 	}
-	best := release{}
-	for _, r := range rels {
-		if r.Draft || (channel != "prerelease" && r.Prerelease) {
-			continue
-		}
-		if _, ok := parse(r.Tag); !ok {
-			continue
-		}
-		if best.Tag == "" || Newer(r.Tag, best.Tag) {
-			best = r
-		}
-	}
+	best, _ := release.Latest(rels, channel)
 	_, err = c.DB.ExecContext(ctx, `UPDATE update_status SET checked_at=?,channel=?,latest=?,url=?,published=?,error='' WHERE id=1`, now, channel, best.Tag, best.HTMLURL, best.PublishedAt)
 	return c.Status(ctx, channel), err
 }
 
-// Run checks every 6 hours with jitter.
-func (c *Checker) Run(ctx context.Context, channel func() string) {
-	for {
-		_, _ = c.Check(ctx, channel())
-		jitter := time.Duration(c.Now().UnixNano()%int64(30*time.Minute)) - 15*time.Minute
+var ErrNothing = errors.New("no newer version is available")
+
+// Install asks the helper to install the latest known version.
+func (c *Checker) Install(ctx context.Context, channel string, force bool) (Status, error) {
+	st := c.Status(ctx, channel)
+	if !st.UpdateAvailable {
+		return st, ErrNothing
+	}
+	if !st.InstallAvailable {
+		return st, errors.New(st.InstallNote)
+	}
+	var hs helper.UpdateState
+	if err := c.Helper.Call(ctx, helper.OpUpdateApply, helper.UpdateApplyParams{Version: st.Latest, Force: force}, &hs); err != nil {
+		return st, err
+	}
+	return c.Status(ctx, channel), nil
+}
+
+// Rollback asks the helper to restore the previous version.
+func (c *Checker) Rollback(ctx context.Context) error {
+	if c.Helper == nil {
+		return helper.ErrUnavailable
+	}
+	return c.Helper.Call(ctx, helper.OpUpdateRollback, struct{}{}, nil)
+}
+
+// ReportReady tells the helper this agent started; the helper's health gate
+// waits for it after an update. It retries while the helper restarts.
+func (c *Checker) ReportReady(ctx context.Context) {
+	if c.Helper == nil {
+		return
+	}
+	for i := 0; i < 30; i++ {
+		hctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err := c.Helper.Call(hctx, helper.OpUpdateReady, helper.UpdateReadyParams{Version: c.Version}, nil)
+		cancel()
+		if err == nil {
+			return
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(6*time.Hour + jitter):
+		case <-time.After(2 * time.Second):
 		}
 	}
 }
 
-// ---- versions ------------------------------------------------------------------
-
-type semver struct {
-	major, minor, patch int
-	pre                 string
-}
-
-func parse(v string) (semver, bool) {
-	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
-	core, pre, _ := strings.Cut(v, "-")
-	core, _, _ = strings.Cut(core, "+")
-	p := strings.Split(core, ".")
-	if len(p) != 3 {
-		return semver{}, false
+// autoInstall installs the latest version when automatic updates are on, the
+// per-device delay (soak) has passed and the version has not failed here before.
+func (c *Checker) autoInstall(ctx context.Context, channel string) {
+	st := c.Status(ctx, channel)
+	if !st.UpdateAvailable || !st.AutoUpdate || !st.InstallAvailable || st.Install == nil || st.Install.State == "running" {
+		return
 	}
-	var n [3]int
-	for i := range p {
-		x, err := strconv.Atoi(p[i])
-		if err != nil || x < 0 {
-			return semver{}, false
+	for _, b := range st.Install.Bad {
+		if b == st.Latest {
+			return
 		}
-		n[i] = x
 	}
-	return semver{n[0], n[1], n[2], pre}, true
+	if due, ok := c.dueAt(st.Published, st.DelayHours); !ok || c.Now().Before(due) {
+		return
+	}
+	if c.Log != nil {
+		c.Log.Info("installing update automatically", "from", c.Version, "to", st.Latest)
+	}
+	var hs helper.UpdateState
+	if err := c.Helper.Call(ctx, helper.OpUpdateApply, helper.UpdateApplyParams{Version: st.Latest}, &hs); err != nil && c.Log != nil {
+		c.Log.Warn("automatic update could not start", "error", err)
+	}
 }
 
-// Newer reports whether a is a higher version than b. Unparseable versions
-// (such as "dev") are never newer and never older.
-func Newer(a, b string) bool {
-	x, ok1 := parse(a)
-	y, ok2 := parse(b)
-	if !ok1 {
-		return false
+// Run checks every Interval (jittered ±25%) and installs automatically.
+func (c *Checker) Run(ctx context.Context, channel func() string) {
+	// First check soon after start, so a fresh install sees releases quickly.
+	wait := time.Duration(30+rand.IntN(60)) * time.Second
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		ch := channel()
+		_, _ = c.Check(ctx, ch)
+		c.autoInstall(ctx, ch)
+		iv := c.Interval
+		if iv <= 0 {
+			iv = time.Hour
+		}
+		wait = iv*3/4 + time.Duration(rand.Int64N(int64(iv/2)))
 	}
-	if !ok2 {
-		return true
-	}
-	switch {
-	case x.major != y.major:
-		return x.major > y.major
-	case x.minor != y.minor:
-		return x.minor > y.minor
-	case x.patch != y.patch:
-		return x.patch > y.patch
-	}
-	if x.pre == y.pre {
-		return false
-	}
-	if x.pre == "" {
-		return true
-	}
-	if y.pre == "" {
-		return false
-	}
-	return x.pre > y.pre
 }
+
+// Newer is kept for callers that compare versions.
+func Newer(a, b string) bool { return release.Newer(a, b) }

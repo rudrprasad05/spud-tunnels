@@ -10,12 +10,20 @@ automatically rolled-back releases.
 **Phase 1** (current target) runs over your existing Tailscale tailnet.
 Spudshell's own encrypted peer-to-peer network is deferred to Phase 2.
 
-> **Status:** the requirements and docs are at SRS v0.2. The code in this
-> repository still implements the v0.1 prototype (WireGuard data plane,
-> coordination service and a PostgreSQL-backed management API). The developer
-> commands below describe that prototype. See
-> [docs/architecture.md §9](docs/architecture.md#9-current-codebase-vs-phase-1)
-> for what Phase 1 reuses, reworks or retires.
+> **Status:** Phase 1 is implemented for Linux (amd64, arm64): the agent, the privileged
+> helper, the dashboard, pairing, alerts with email, and signed self-updating releases.
+> macOS builds compile, but installing and updating on macOS is not released yet.
+> Owner setup steps are in [docs/launch-checklist.md](docs/launch-checklist.md).
+
+## Install
+
+```bash
+curl -fsSL https://github.com/rudrprasad05/spud-tunnels/releases/latest/download/install.sh | sudo bash
+sudo spudshell init                 # first device
+sudo spudshell join <device>.ts.net # every other device
+```
+
+Releases are made by pushing a `vX.Y.Z` tag. Every installed device checks hourly and installs it on its own: the signature and checksum are verified, the new version is health-checked, and it rolls back automatically if it fails. See [docs/release-process.md](docs/release-process.md).
 
 ## Documentation
 
@@ -26,7 +34,8 @@ Spudshell's own encrypted peer-to-peer network is deferred to Phase 2.
 | [docs/ui-design.md](docs/ui-design.md) | UI design system (derived from Kana) and frontend stack |
 | [docs/management-runbook.md](docs/management-runbook.md) | Operator workflow: install, pair, use, alerts, updates |
 | [docs/networking-runbook.md](docs/networking-runbook.md) | Tailscale prerequisites and checks |
-| [docs/release-process.md](docs/release-process.md) | Offline-signed release procedure |
+| [docs/release-process.md](docs/release-process.md) | Tag-triggered signed releases and self-update |
+| [docs/launch-checklist.md](docs/launch-checklist.md) | Owner steps to launch: GitHub secret, Tailscale, first release, install |
 | [docs/security-model.md](docs/security-model.md) | What is protected and what is trusted |
 | [docs/development.md](docs/development.md) | Developer notes |
 | [docs/prompts/device-management-live.md](docs/prompts/device-management-live.md) | Brief for live device management on the Phase 1 agent, plus device insights (run first) |
@@ -35,14 +44,12 @@ Spudshell's own encrypted peer-to-peer network is deferred to Phase 2.
 | [docs/prompts/rebuild-management-ui.md](docs/prompts/rebuild-management-ui.md) | Brief for rebuilding the UI on the Kana-derived design system |
 | [docs/archive/v0.1/](docs/archive/v0.1/ARCHIVE.md) | Previous (v0.1) documentation |
 
-## First run
+## Development
 
 ```bash
 make setup
 make dev          # two local agents + dashboard dev server; see docs/development.md
 ```
-
-Production: install with `scripts/install-release.sh`, then on the first device `spudshell init` (password, authenticator QR, recovery codes), start `spudshell-agent`, and open `https://<device>.<tailnet>.ts.net:7443`. Add another device with `spudshell pair` on the first and `spudshell join <address>` on the new one. Nothing is collected about a device until you turn a source on in its Settings.
 
 ## Layout
 

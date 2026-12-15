@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 	"time"
 )
 
@@ -348,6 +350,7 @@ func pseudoFS(fs string) bool {
 func collectSensors() ([]TemperatureSensor, []FanSensor) {
 	var temps []TemperatureSensor
 	var fans []FanSensor
+	zones := map[string]bool{}
 	entries, _ := filepath.Glob("/sys/class/thermal/thermal_zone*/temp")
 	for _, path := range entries {
 		b, err := os.ReadFile(path)
@@ -366,7 +369,9 @@ func collectSensors() ([]TemperatureSensor, []FanSensor) {
 			v /= 1000
 		}
 		temps = append(temps, TemperatureSensor{Name: name, ValueCelsius: v})
+		zones[strings.ToLower(name)] = true
 	}
+	temps = append(temps, hwmonTemps(zones)...)
 	for _, path := range mustGlob("/sys/class/hwmon/hwmon*/fan*_input") {
 		b, err := os.ReadFile(path)
 		if err != nil {
@@ -459,18 +464,11 @@ func osRelease() (string, string) {
 	return name, vals["VERSION_ID"]
 }
 func kernelVersion() string {
-	var u syscall.Utsname
-	if syscall.Uname(&u) != nil {
+	var u unix.Utsname
+	if unix.Uname(&u) != nil {
 		return ""
 	}
-	buf := make([]byte, 0, len(u.Release))
-	for _, v := range u.Release {
-		if v == 0 {
-			break
-		}
-		buf = append(buf, byte(v))
-	}
-	return string(buf)
+	return unix.ByteSliceToString(u.Release[:])
 }
 
 // LoadAverage is the 1, 5 and 15 minute load (INS-004).
@@ -539,6 +537,42 @@ func collectPSI() []PressureReading {
 			}
 			out = append(out, r)
 		}
+	}
+	return out
+}
+
+// hwmonTemps reads /sys/class/hwmon temperatures (coretemp, k10temp, nvme,
+// drivetemp, ...). Many x86 machines expose CPU temperatures only here, not
+// as thermal zones. Chips whose name matches a thermal zone already read
+// (acpitz, cpu_thermal) are skipped so nothing is reported twice.
+func hwmonTemps(zones map[string]bool) []TemperatureSensor {
+	var out []TemperatureSensor
+	for _, path := range mustGlob("/sys/class/hwmon/hwmon*/temp*_input") {
+		dir := filepath.Dir(path)
+		chip := filepath.Base(dir)
+		if b, err := os.ReadFile(filepath.Join(dir, "name")); err == nil && strings.TrimSpace(string(b)) != "" {
+			chip = strings.TrimSpace(string(b))
+		}
+		if zones[strings.ToLower(chip)] {
+			continue
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		v, err := strconv.ParseFloat(strings.TrimSpace(string(b)), 64)
+		if err != nil || v <= 0 {
+			continue
+		}
+		v /= 1000
+		if v < -40 || v > 150 {
+			continue // disconnected or nonsensical sensor
+		}
+		label := strings.TrimSuffix(filepath.Base(path), "_input")
+		if b, err := os.ReadFile(strings.TrimSuffix(path, "_input") + "_label"); err == nil && strings.TrimSpace(string(b)) != "" {
+			label = strings.TrimSpace(string(b))
+		}
+		out = append(out, TemperatureSensor{Name: chip + " " + label, ValueCelsius: v})
 	}
 	return out
 }

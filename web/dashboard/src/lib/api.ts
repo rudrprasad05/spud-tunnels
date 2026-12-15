@@ -162,6 +162,37 @@ export type ManagedDevice = {
   fingerprint: string;
   pairedAt: number;
 };
+export type AlertEmailConfig = {
+  enabled: boolean;
+  hasKey: boolean;
+  keyHint?: string;
+  from: string;
+  to: string[];
+  dailyCap: number;
+  minSeverity: "warning" | "critical";
+};
+export type AlertDelivery = {
+  state: "not-configured" | "disabled" | "ok" | "failing" | "capped";
+  note: string;
+  lastSentAt?: number;
+  lastError?: string;
+  sentToday: number;
+};
+export type AlertEmailInfo = { config: AlertEmailConfig; delivery: AlertDelivery };
+export type AlertEmailPatch = Partial<{
+  enabled: boolean;
+  apiKey: string;
+  clearKey: boolean;
+  from: string;
+  to: string[];
+  dailyCap: number;
+  minSeverity: string;
+}>;
+export const getAlertEmail = () => request<AlertEmailInfo>("/api/v1/fleet/alert-email");
+export const putAlertEmail = (p: AlertEmailPatch) =>
+  send<AlertEmailInfo>("PUT", "/api/v1/fleet/alert-email", p);
+export const testAlertEmail = () => send<AlertEmailInfo>("POST", "/api/v1/fleet/alert-email/test");
+
 export const listDevices = () => request<{ devices: ManagedDevice[]; hubId: string }>("/api/v1/devices");
 export const getDevice = (id: string) => request<ManagedDevice>(dev(id));
 export const createPairingCode = () =>
@@ -625,10 +656,37 @@ export type UpdateStatus = {
   installAvailable: boolean;
   installNote: string;
   autoUpdate: boolean;
+  delayHours: number;
+  nextAutoInstall?: number;
+  install?: UpdateInstallState;
+  history: UpdateEvent[];
+};
+export type UpdateInstallState = {
+  state: "idle" | "running" | "installed" | "rolled_back" | "failed";
+  phase?: string;
+  version?: string;
+  from?: string;
+  error?: string;
+  startedAt?: number;
+  finishedAt?: number;
+  badVersions: string[];
+  helperVersion: string;
+  supported: boolean;
+  reason?: string;
+};
+export type UpdateEvent = {
+  at: number;
+  from: string;
+  to: string;
+  outcome: "installed" | "rolled_back" | "failed";
+  error?: string;
 };
 export const getUpdates = (id: string) => request<UpdateStatus>(dev(id, "/updates"));
 export const checkForUpdates = (id: string) =>
   send<{ status: UpdateStatus; ok: boolean }>("POST", dev(id, "/updates/check"));
+export const installUpdate = (id: string, force = false) =>
+  send<UpdateStatus>("POST", dev(id, "/updates/install"), { force });
+export const rollbackUpdate = (id: string) => send<UpdateStatus>("POST", dev(id, "/updates/rollback"));
 
 // ---- Audit, diagnostics ----
 export type AuditEntry = {
@@ -764,6 +822,8 @@ export type DeviceSettings = {
   commandLines: boolean;
   logFiles: string[];
   updateChannel: "stable" | "prerelease";
+  autoUpdate: boolean;
+  updateDelayHours: number;
   estimateBytes: number;
   usage: StorageUsage;
   collectors: { name: string; optIn: string; state: string; reason?: string; lastRun?: number }[];
@@ -777,6 +837,8 @@ export type SettingsPatch = Partial<{
   commandLines: boolean;
   logFiles: string[];
   updateChannel: string;
+  autoUpdate: boolean;
+  updateDelayHours: number;
 }>;
 export const updateSettings = (id: string, p: SettingsPatch) =>
   send<DeviceSettings>("PUT", dev(id, "/settings"), p);

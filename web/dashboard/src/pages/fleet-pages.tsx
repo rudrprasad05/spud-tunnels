@@ -8,12 +8,11 @@ import { Input, Label } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DataTable } from "@/components/kana/data-table";
-import { DummyZone } from "@/components/kana/dummy";
+import { AlertEmailPanel, UpdatePolicyPanel } from "@/pages/fleet-settings-panels";
 import { LineChart } from "@/components/kana/line-chart";
 import { EmptyState, LoadingRows, Page, PageHeader, Panel, Segmented } from "@/components/kana/page";
 import { ToneBadge } from "@/components/kana/status";
 import { RelTime } from "@/components/kana/time";
-import { OptimisticSwitch } from "@/components/kana/optimistic-switch";
 import { useQuery } from "@tanstack/react-query";
 import * as api from "@/lib/api";
 import type { ManagedDevice, MetricRange } from "@/lib/api";
@@ -367,34 +366,10 @@ export function FleetSettingsPage() {
           <PasswordForm />
         </TabsContent>
         <TabsContent value="alerts">
-          <DummyZone note="Alert email delivery isn't built yet. Devices still evaluate and show alerts.">
-            <Panel title="Email" description="Where alerts would be sent">
-              <div className="flex items-center justify-between text-[13px]">
-                <span>Email alerts</span>
-                <OptimisticSwitch
-                  value={false}
-                  label="Email alerts"
-                  onSave={async () => {
-                    throw new Error("Not available yet");
-                  }}
-                />
-              </div>
-            </Panel>
-          </DummyZone>
+          <AlertEmailPanel />
         </TabsContent>
         <TabsContent value="updates">
-          <DummyZone note="Rollout policy isn't built yet. Each device offers its own update status.">
-            <Panel title="Rollout" description="Channel and order">
-              <Select value="stable" onValueChange={() => toast.error("Not available yet")}>
-                <SelectTrigger aria-label="Fleet channel" className="w-48">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="stable">Stable</SelectItem>
-                </SelectContent>
-              </Select>
-            </Panel>
-          </DummyZone>
+          <UpdatePolicyPanel />
         </TabsContent>
       </Tabs>
     </Page>

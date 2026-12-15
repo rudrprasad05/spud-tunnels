@@ -274,6 +274,42 @@ function Body({ s, id }: { s: DeviceSettings; id: string }) {
             <SelectItem value="prerelease">Pre-release</SelectItem>
           </SelectContent>
         </Select>
+        <div className="mt-4 flex items-center justify-between gap-3 text-[13px]">
+          <span>
+            <span className="font-semibold">Install updates automatically</span>
+            <span className="block text-xs text-muted-foreground">
+              Signed releases are verified, health-checked and rolled back automatically if they fail.
+            </span>
+          </span>
+          <Switch
+            checked={s.autoUpdate}
+            aria-label="Install updates automatically"
+            onCheckedChange={(v) => void patch({ autoUpdate: v }, `Automatic updates ${v ? "on" : "off"}`)}
+          />
+        </div>
+        <div className="mt-4 flex items-center justify-between gap-3 text-[13px]">
+          <span>
+            <span className="font-semibold">Wait before installing</span>
+            <span className="block text-xs text-muted-foreground">
+              Use 0 on one canary device and a longer wait on the rest, so a bad release stops at the canary.
+            </span>
+          </span>
+          <Select
+            value={String(s.updateDelayHours)}
+            onValueChange={(v) => void patch({ updateDelayHours: Number(v) }, `Update delay: ${v} h`)}
+          >
+            <SelectTrigger aria-label="Wait before installing" className="w-40">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {[0, 1, 6, 24, 72].map((h) => (
+                <SelectItem key={h} value={String(h)}>
+                  {h === 0 ? "No wait (canary)" : `${h} hours`}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       </Panel>
     </>
   );

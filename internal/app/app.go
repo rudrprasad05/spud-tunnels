@@ -24,6 +24,7 @@ import (
 	"github.com/spud/spudshell/internal/helper"
 	"github.com/spud/spudshell/internal/logx"
 	"github.com/spud/spudshell/internal/node"
+	"github.com/spud/spudshell/internal/notify"
 	"github.com/spud/spudshell/internal/statedir"
 	"github.com/spud/spudshell/internal/tlsutil"
 	"github.com/spud/spudshell/internal/transport"
@@ -98,7 +99,22 @@ func Run(ctx context.Context, o Options) error {
 		&collectors.Processes{}, collectors.Docker{}, collectors.Services{}, collectors.Checks{}, collectors.OSUpdates{},
 		collectors.DiskHealth{}, collectors.Ports{OwnPorts: []int{port}}, collectors.Security{}, collectors.LogsCollector{Sink: sink})
 	eval := &alerts.Evaluator{Env: env}
+	disp := &notify.Dispatcher{Recs: n.Records, DB: n.DB, Log: log}
+	eval.OnTransition = func(ctx context.Context, t alerts.Transition) {
+		disp.Notify(ctx, notify.Event{Device: n.Self.DisplayName, Rule: t.Incident.Rule, Subject: t.Incident.Subject,
+			Severity: string(t.Incident.Severity), Kind: t.Kind, Message: t.Incident.Message, Since: t.Incident.Since})
+	}
+	eval.Fleet = func(ctx context.Context) (string, []alerts.PeerView) {
+		var out []alerts.PeerView
+		for _, p := range n.Fleet.Others(ctx) {
+			r := n.Fleet.Reach(ctx, p.ID)
+			out = append(out, alerts.PeerView{ID: p.ID, Name: p.Name, Online: r == fleet.Online || r == fleet.Unreachable,
+				Offline: r == fleet.Offline, LastSeen: n.Fleet.State(ctx, p.ID).LastSeen})
+		}
+		return n.Self.ID, out
+	}
 	upd := updates.New(n.DB, o.Version)
+	upd.Helper, upd.Settings, upd.Log = helperClient, n.Settings, log
 	allow := os.Getenv("SPUDSHELL_ALLOWLIST_FILE")
 	if allow == "" {
 		allow = "/etc/spudshell/restart-allowlist"
@@ -107,7 +123,7 @@ func Run(ctx context.Context, o Options) error {
 	srv := &api.Server{
 		Self: n.Self, Build: api.BuildInfo{Version: o.Version, Commit: o.Commit, BuildTime: o.BuildTime, GoVersion: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH},
 		DevMode: dev, DB: n.DB, Settings: n.Settings, Records: n.Records, Audit: n.Audit, Fleet: n.Fleet, Creds: n.Creds,
-		Collectors: mgr, Env: env, Helper: helperClient, Eval: eval, Updates: upd, Tr: mux, UI: webui.FS(), Log: log, StartedAt: time.Now(), AllowlistFile: allow,
+		Collectors: mgr, Env: env, Helper: helperClient, Eval: eval, Notify: disp, Updates: upd, Tr: mux, UI: webui.FS(), Log: log, StartedAt: time.Now(), AllowlistFile: allow,
 	}
 	srv.Sessions = newSessions(n)
 	srv.Limiter = newLimiter(n)
@@ -171,6 +187,19 @@ func Run(ctx context.Context, o Options) error {
 		return nil, errors.New("no certificate available")
 	})
 
+	// The agent is healthy once its state opened and migrated; the helper's
+	// post-update health gate waits for this. It is reported before waiting
+	// for Tailscale so an update during a Tailscale outage is not rolled back.
+	go upd.ReportReady(ctx)
+	// Updates run even while Tailscale is down, so a fix can still arrive.
+	updCtx, updCancel := context.WithCancel(ctx)
+	updDone := make(chan struct{})
+	go func() {
+		defer close(updDone)
+		upd.Run(updCtx, func() string { return n.Settings.Get(updCtx).UpdateChannel })
+	}()
+	defer func() { updCancel(); <-updDone }()
+
 	addrs, err := bindAddresses(ctx, ts, dev, listen, port, log)
 	if err != nil {
 		return err
@@ -204,7 +233,6 @@ func Run(ctx context.Context, o Options) error {
 	bg(collectors.Maintenance{Env: env}.Run)
 	bg(eval.Run)
 	bg(hb.Run)
-	bg(func(c context.Context) { upd.Run(c, func() string { return n.Settings.Get(c).UpdateChannel }) })
 	bg(func(c context.Context) { // opt-in changes made by the CLI or UI reach the log sink
 		t := time.NewTicker(5 * time.Second)
 		defer t.Stop()

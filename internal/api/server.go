@@ -25,6 +25,7 @@ import (
 	"github.com/spud/spudshell/internal/fleet"
 	"github.com/spud/spudshell/internal/helper"
 	"github.com/spud/spudshell/internal/identity"
+	"github.com/spud/spudshell/internal/notify"
 	"github.com/spud/spudshell/internal/records"
 	"github.com/spud/spudshell/internal/settings"
 	"github.com/spud/spudshell/internal/store"
@@ -65,6 +66,7 @@ type Server struct {
 	Env        *collectors.Env
 	Helper     helper.Caller
 	Eval       *alerts.Evaluator
+	Notify     *notify.Dispatcher
 	Updates    *updates.Checker
 	Tr         *transport.Mux
 	UI         fs.FS
@@ -128,6 +130,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/v1/system/info", s.owner(http.HandlerFunc(s.systemInfo)))
 	mux.Handle("GET /api/v1/devices", s.owner(http.HandlerFunc(s.listDevices)))
 	mux.Handle("POST /api/v1/fleet/pairing-codes", s.owner(http.HandlerFunc(s.createPairingCode)))
+	mux.Handle("GET /api/v1/fleet/alert-email", s.owner(http.HandlerFunc(s.getAlertEmail)))
+	mux.Handle("PUT /api/v1/fleet/alert-email", s.owner(http.HandlerFunc(s.putAlertEmail)))
+	mux.Handle("POST /api/v1/fleet/alert-email/test", s.owner(http.HandlerFunc(s.testAlertEmail)))
 	mux.Handle("GET /api/v1/compare", s.owner(http.HandlerFunc(s.compare)))
 	mux.Handle("PATCH /api/v1/devices/{id}", s.owner(http.HandlerFunc(s.patchDevice)))
 	mux.Handle("DELETE /api/v1/devices/{id}", s.owner(http.HandlerFunc(s.removeDevice)))

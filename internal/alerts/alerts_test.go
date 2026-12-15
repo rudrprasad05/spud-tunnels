@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/spud/spudshell/internal/collectors"
+	"github.com/spud/spudshell/internal/helper"
 	"github.com/spud/spudshell/internal/settings"
 	"github.com/spud/spudshell/internal/store"
 )
@@ -138,5 +139,79 @@ func TestSustainedCPU(t *testing.T) {
 	tr, _ = (&Evaluator{Env: e}).Evaluate(ctx)
 	if len(tr) != 1 || tr[0].Kind != "resolved" {
 		t.Fatalf("one dip must break the streak: %+v", tr)
+	}
+}
+
+func TestDeviceOfflineRaisedByExactlyOneDevice(t *testing.T) {
+	ctx := context.Background()
+	peers := func(self string) func(context.Context) (string, []PeerView) {
+		all := []PeerView{{ID: "a", Name: "alpha", Online: true}, {ID: "b", Name: "bravo", Online: true}, {ID: "c", Name: "charlie", Offline: true, LastSeen: 1}}
+		return func(context.Context) (string, []PeerView) {
+			var out []PeerView
+			for _, p := range all {
+				if p.ID != self {
+					out = append(out, p)
+				}
+			}
+			return self, out
+		}
+	}
+	opened := 0
+	for _, self := range []string{"a", "b"} {
+		ev := &Evaluator{Env: env(t), Fleet: peers(self)}
+		tr, err := ev.Evaluate(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range tr {
+			if x.Incident.Rule == "device_offline" && x.Kind == "opened" {
+				opened++
+				if self != "a" {
+					t.Fatalf("device %s is not the lowest online ID but raised the alert", self)
+				}
+			}
+		}
+		// A second evaluation does not repeat the alert.
+		tr, _ = ev.Evaluate(ctx)
+		for _, x := range tr {
+			if x.Incident.Rule == "device_offline" && x.Kind == "opened" {
+				t.Fatal("offline alert repeated")
+			}
+		}
+	}
+	if opened != 1 {
+		t.Fatalf("offline alerts opened = %d, want exactly 1", opened)
+	}
+}
+
+type updHelper struct{ st helper.UpdateState }
+
+func (u updHelper) Available() bool { return true }
+func (u updHelper) Call(ctx context.Context, op string, params, result any) error {
+	if op == helper.OpUpdateStatus {
+		*(result.(*helper.UpdateState)) = u.st
+		return nil
+	}
+	return helper.ErrUnavailable
+}
+
+func TestUpdateFailedAlert(t *testing.T) {
+	ctx := context.Background()
+	e := env(t)
+	e.Helper = updHelper{helper.UpdateState{State: "rolled_back", Version: "v1.2.0", Error: "the new agent did not report healthy in time"}}
+	tr, _ := (&Evaluator{Env: e}).Evaluate(ctx)
+	found := false
+	for _, x := range tr {
+		if x.Incident.Rule == "update_failed" && x.Kind == "opened" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("rolled-back update raised no alert")
+	}
+	e.Helper = updHelper{helper.UpdateState{State: "installed", Version: "v1.2.1"}}
+	tr, _ = (&Evaluator{Env: e}).Evaluate(ctx)
+	if len(tr) != 1 || tr[0].Kind != "resolved" {
+		t.Fatalf("expected the alert to resolve after a good update: %+v", tr)
 	}
 }

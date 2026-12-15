@@ -26,10 +26,11 @@ const (
 	KindPeer             = "peer"
 	KindOwnerCredentials = "owner_credentials"
 	KindFleetSettings    = "fleet_settings"
+	KindAlertEmail       = "alert_email"
 )
 
 // sealedKinds are encrypted at rest.
-var sealedKinds = map[string]bool{KindOwnerCredentials: true}
+var sealedKinds = map[string]bool{KindOwnerCredentials: true, KindAlertEmail: true}
 
 // Record is the wire and storage envelope.
 type Record struct {
