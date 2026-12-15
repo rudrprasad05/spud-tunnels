@@ -9,7 +9,7 @@
 
 ## 1. Purpose
 
-Spudshell is a self-hosted, open-source management plane for a small personal fleet of machines. It gives the owner one private, phone-friendly web UI from which every device's health, metrics, logs, containers, services and updates can be viewed, and it emails the owner when something needs attention.
+Spudshell is a self-hosted, open-source management plane f or a small personal fleet of machines. It gives the owner one private, phone-friendly web UI from which every device's health, metrics, logs, containers, services and updates can be viewed, and it emails the owner when something needs attention.
 
 This document is the scope boundary for implementation. New features are out of scope unless this document is deliberately revised (§13). Implementation details may change, but they must continue to satisfy the requirements and security boundaries below.
 
@@ -21,7 +21,7 @@ The key words **MUST**, **MUST NOT**, **SHOULD**, and **MAY** are normative.
 - **Phase 2 (deferred):** Spudshell's own encrypted peer-to-peer network, coordination and relay service, replacing the dependency on Tailscale. These requirements are retained in Appendix A and are not part of Phase 1.
 - **Deferred actions:** custom multi-step actions are retained in Appendix B and are not part of Phase 1. The built-in reboot action is in Phase 1 (§5.14).
 
-Phase 1 interfaces (agent-to-agent API, UI, peer model) MUST be designed so that Phase 2 changes peer *addressing and transport*, not the UI or the management API.
+Phase 1 interfaces (agent-to-agent API, UI, peer model) MUST be designed so that Phase 2 changes peer _addressing and transport_, not the UI or the management API.
 
 ## 2. Product goals
 
@@ -151,7 +151,7 @@ Each device MUST have a globally unique immutable identifier independent of its 
 
 **UI-005** The fleet overview MUST summarize every paired device, including at least: name, OS and architecture, online state, last seen, Tailscale connection path (§5.11), management opt-in state, Spudshell version and update state, health summary, and active alerts.
 
-**UI-006** A device with management collection disabled MUST still appear in the fleet, with its management data shown as *disabled*, not missing or failed.
+**UI-006** A device with management collection disabled MUST still appear in the fleet, with its management data shown as _disabled_, not missing or failed.
 
 **UI-007** The UI MUST distinguish online, offline, unreachable-from-this-hub, stale, management-disabled and unsupported states wherever the evidence allows.
 
@@ -170,6 +170,7 @@ Each device MUST have a globally unique immutable identifier independent of its 
 **WID-001** Dashboards MUST be composed of widgets placed on a responsive grid. The owner MUST be able to add, remove, resize, reorder and configure widgets, and the layout MUST reflow sensibly on a phone.
 
 **WID-002** Widgets MUST come from a fixed catalog of built-in types compiled into the agent. The Phase 1 catalog is:
+
 - fleet status table;
 - metric time-series chart;
 - single-stat or gauge;
@@ -203,6 +204,7 @@ Each device MUST have a globally unique immutable identifier independent of its 
 **MGT-002** Collection MUST default to disabled unless the installer explicitly asks and receives confirmation.
 
 **MGT-003** The owner MUST be able to enable or disable each of these independently, from the UI and the CLI:
+
 - metrics;
 - logs;
 - Docker visibility;
@@ -234,6 +236,7 @@ Each device MUST have a globally unique immutable identifier independent of its 
 ### 5.8 Logs
 
 **LOG-001** The Linux agent MUST provide a unified log view. The candidate sources are:
+
 - the system journal;
 - configured application log files;
 - Docker container logs;
@@ -292,6 +295,7 @@ The final Phase 1 source list is an open issue (§12, OI-1). Spudshell's own age
 **ALR-001** Spudshell MUST deliver alerts by email through Resend, using an owner-supplied API key and recipient address held as fleet-shared state. The key MUST be stored as a secret (§7, SEC-004) and SHOULD be a send-only key. The delivery mechanism SHOULD be behind an interface so that other providers can be added later without redesign.
 
 **ALR-002** Phase 1 alert rules MUST include at least:
+
 - device offline (peer-observed, default after 10 minutes);
 - filesystem usage above a threshold (default 90%);
 - sustained memory or CPU pressure;
@@ -330,6 +334,7 @@ Each rule MUST have an on/off switch and adjustable thresholds and durations. De
 **UPD-003** Before installing, the agent MUST verify the release per §6. An artifact that fails verification MUST be discarded, audited and alerted on.
 
 **UPD-004** Installation MUST be performed by the privileged helper:
+
 1. stage the verified artifact in a new versioned directory;
 2. switch it into place atomically;
 3. restart through the service manager.
@@ -369,6 +374,7 @@ No manual scripts, service shutdowns or reconfiguration may be required. Device-
 **ACT-004** Each reboot request MUST be audited on the target, recording the requesting owner, the originating hub, the time and the outcome. The device MUST report back when it returns, or an offline alert MUST follow (ALR-006).
 
 **ACT-005** On Linux, the owner MAY restart a systemd unit from the UI only if that unit is on the target device's **restart allowlist**.
+
 - The allowlist MUST be editable only through the local CLI, as root, on the target device (`spudshell actions allow-restart <unit>`). It MUST NOT be editable from the UI or through a hub. A compromised browser session or peer therefore cannot widen it.
 - The confirmation MUST name the unit and the device.
 - The helper MUST re-check the allowlist and accept only exact unit names, with no globs or templates unless they are listed literally.
@@ -378,6 +384,7 @@ No manual scripts, service shutdowns or reconfiguration may be required. Device-
 ### 5.15 Diagnostics and audit
 
 **DIAG-001** Each device MUST have a diagnostics page showing:
+
 - agent and helper versions;
 - uptime;
 - update history;
@@ -398,13 +405,15 @@ No manual scripts, service shutdowns or reconfiguration may be required. Device-
 
 ### 5.16 Device insights
 
-All data in this section is read-only, collected and stored on the device it describes, covered by MGT-003 opt-ins, and labelled *unsupported* where a platform cannot provide it.
+All data in this section is read-only, collected and stored on the device it describes, covered by MGT-003 opt-ins, and labelled _unsupported_ where a platform cannot provide it.
 
 **INS-001 Processes.** An opted-in device MUST show its top processes by CPU and by memory (default top 10, refreshed with metrics): PID, user, process name, CPU %, memory and uptime.
+
 - Full command lines MUST NOT be shown by default, because arguments often contain secrets.
 - If the owner enables command lines for a device, they MUST pass through the same redaction as logs (SEC-004).
 
 **INS-002 Disk health.** On Linux, an opted-in device MUST show, for each physical disk where available:
+
 - SMART or NVMe overall health;
 - temperature;
 - power-on hours;
@@ -423,6 +432,7 @@ Disk health is read through the helper. Disks or platforms without these interfa
 **INS-007 Battery and power.** Devices with a battery MUST show charge, charging state, health or design capacity, and cycle count where available, on Linux and macOS. Devices without one MUST NOT show an empty battery panel.
 
 **INS-008 Login and security events.** On Linux, an opted-in device MUST summarize:
+
 - recent successful logins (user, source address, method, time);
 - authentication-failure counts per source over 24 hours and 7 days;
 
@@ -443,6 +453,7 @@ Spudshell is distributed as open source, and every installation trusts the proje
 **SUP-002** The manifest MUST be signed with an Ed25519 release key (for example minisign or signify format). The private release key MUST be held offline by the maintainer, SHOULD be on a hardware token, and MUST NOT be stored in GitHub, CI secrets or any online system.
 
 **SUP-003** Release flow:
+
 1. CI builds the artifacts and a draft release.
 2. The maintainer verifies the CI outputs locally, by reproducible rebuild where available and by provenance check otherwise.
 3. The maintainer signs the manifest offline.
@@ -457,6 +468,7 @@ Compromise of the GitHub account or CI MUST NOT, by itself, allow a release that
 **SUP-006** The manifest MUST include an expiry or freshness mechanism, so that a stale but validly signed manifest cannot be used to hold agents on an old vulnerable version indefinitely. Agents MUST alert when they cannot obtain a fresh manifest for an extended period (default 14 days).
 
 **SUP-007** The repository MUST:
+
 - enforce two-factor authentication for maintainers;
 - protect release tags and the default branch;
 - pin third-party CI actions to commit SHAs;
@@ -479,6 +491,7 @@ Compromise of the GitHub account or CI MUST NOT, by itself, allow a release that
 **SEC-005** The agent MUST run without root. Privileged behaviour MUST be isolated in the helper behind a minimal, locally enforced interface.
 
 **SEC-006** The helper MUST accept requests only from the local agent's service account, and MUST reject unknown operations and parameters. Its Phase 1 operations are limited to:
+
 - install a verified update artifact;
 - roll back to a retained version;
 - reboot;
@@ -525,7 +538,7 @@ Compromise of the GitHub account or CI MUST NOT, by itself, allow a release that
 The following are outside Phase 1 and MUST NOT be added incidentally:
 
 - Spudshell's own tunnel, coordination service or relay (Appendix A).
-- Custom or multi-step actions (Appendix B). Restarting allowlisted systemd units *is* in Phase 1 (ACT-005).
+- Custom or multi-step actions (Appendix B). Restarting allowlisted systemd units _is_ in Phase 1 (ACT-005).
 - Any process, container or file mutation other than ACT-002's two actions, including killing processes.
 - Multi-user support, RBAC, organizations or external identity providers.
 - Windows clients and native mobile apps.
@@ -565,7 +578,7 @@ Phase 1 is complete only when all of the following are demonstrated on real hard
 19. A staging device on the `prerelease` channel has received at least one full release cycle before the first stable release.
 20. An opted-in Linux device shows real data for:
     - processes, with command lines hidden by default;
-    - disk health, or *unsupported* where unavailable;
+    - disk health, or _unsupported_ where unavailable;
     - storage forecast;
     - load and PSI;
     - network and disk throughput rates;
@@ -575,6 +588,7 @@ Phase 1 is complete only when all of the following are demonstrated on real hard
     - TLS certificate checks.
 
     A laptop shows battery data. Notes, comparison and the diagnostics bundle work. The bundle contains no secrets.
+
 21. An allowlisted unit can be restarted from the UI with confirmation, and the restart is audited. A unit that is not on the allowlist, and Spudshell or Tailscale units, are refused even if the request is crafted by hand. The allowlist cannot be changed from the UI or through a hub.
 22. No screen in the device-management area uses sample data: `web/dashboard/src/fixtures/` contains no device-scope fixtures, and no device page renders `DummyBanner` or `DummyZone`.
 
