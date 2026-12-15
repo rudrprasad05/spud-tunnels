@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.1 (2026-12-15)
+
+### Changed
+- Top bar search button is wider.
+
 ## v0.3.0 (2026-12-15)
 
 ### Added

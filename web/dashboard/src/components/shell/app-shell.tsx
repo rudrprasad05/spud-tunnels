@@ -104,11 +104,11 @@ export function AppShell() {
             size="sm"
             onClick={() => setPalette(true)}
             aria-label="Open command palette"
-            className="text-muted-foreground"
+            className="justify-start text-muted-foreground sm:min-w-44"
           >
             <Search />
             <span className="hidden sm:inline">Search</span>
-            <kbd className="figures hidden rounded border bg-muted px-1.5 text-[10px] sm:inline">⌘K</kbd>
+            <kbd className="figures ml-auto hidden rounded border bg-muted px-1.5 text-[10px] sm:inline">⌘K</kbd>
           </Button>
           <AlertsBell />
         </header>
