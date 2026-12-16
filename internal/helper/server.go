@@ -19,6 +19,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/spud/spudshell/internal/platform"
 )
 
 // Server is the helper. Zero-value fields fall back to production defaults.
@@ -29,6 +31,8 @@ type Server struct {
 	AllowUID      uint32 // the only uid that may connect
 	AllowlistFile string // root-owned restart allowlist
 	DockerSocket  string
+	// DeleteAllowlistFile is the root-owned delete allowlist (STM-003).
+	DeleteAllowlistFile string
 	// Exec runs a fixed command and returns stdout. Tests replace it.
 	Exec func(ctx context.Context, name string, args ...string) ([]byte, error)
 	// Reboot / Restart perform the action; tests replace them.
@@ -39,7 +43,9 @@ type Server struct {
 	// Updates performs self-update; nil means a default Updater.
 	Updates *Updater
 
-	mu sync.Mutex
+	mu      sync.Mutex
+	trashMu sync.Mutex // one trash change at a time
+	storage storageState
 }
 
 func (s *Server) updater() *Updater {
@@ -58,6 +64,9 @@ func (s *Server) defaults() {
 	if s.AllowlistFile == "" {
 		s.AllowlistFile = "/etc/spudshell/restart-allowlist"
 	}
+	if s.DeleteAllowlistFile == "" {
+		s.DeleteAllowlistFile = DefaultDeleteAllowlist
+	}
 	if s.DockerSocket == "" {
 		s.DockerSocket = "/var/run/docker.sock"
 	}
@@ -71,11 +80,17 @@ func (s *Server) defaults() {
 	}
 	if s.Reboot == nil {
 		s.Reboot = func(ctx context.Context) error {
+			if platform.Darwin {
+				return exec.CommandContext(ctx, "/sbin/shutdown", "-r", "now").Run()
+			}
 			return exec.CommandContext(ctx, "systemctl", "reboot").Run()
 		}
 	}
 	if s.Restart == nil {
 		s.Restart = func(ctx context.Context, unit string) error {
+			if platform.Darwin {
+				return errors.New("restarting services is not supported on macOS")
+			}
 			return exec.CommandContext(ctx, "systemctl", "restart", "--", unit).Run()
 		}
 	}
@@ -217,6 +232,8 @@ func (s *Server) Dispatch(ctx context.Context, req Request) (any, error) {
 			return nil, err
 		}
 		return s.restart(ctx, p.Unit)
+	case OpStorageScan, OpStorageTrash, OpStorageList, OpStorageRestore, OpStoragePurge:
+		return s.storageOp(req)
 	case OpSignalProc:
 		var p SignalParams
 		if err := decodeStrict(req.Params, &p); err != nil {

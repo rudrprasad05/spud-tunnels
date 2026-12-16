@@ -145,3 +145,21 @@ export function useFleetIncidents() {
   );
   return { firing, history, loading: results.some((r) => r.isLoading), devices };
 }
+
+export const useStorageMap = (id: Id, path: string) =>
+  useQuery({
+    queryKey: k("storage-map", id, path),
+    queryFn: () => api.getStorageMap(id!, path),
+    enabled: !!id,
+    placeholderData: keepPreviousData,
+    // Poll only while a scan is running.
+    refetchInterval: (q) => (q.state.data?.view?.state === "running" ? 1500 : false),
+    retry: 0,
+  });
+export const useTrash = (id: Id, enabled: boolean) =>
+  useQuery({
+    queryKey: k("trash", id),
+    queryFn: () => api.getTrash(id!),
+    enabled: !!id && enabled,
+    retry: 0,
+  });

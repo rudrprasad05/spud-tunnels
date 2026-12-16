@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Added
+- Storage map on the Storage page: a sunburst of what uses the disk, scanned on request. Off by default: turn on "Storage map" in device settings.
+- Move files and folders to a trash, restore them or delete them permanently. Off by default: turn on "Allow deleting files", then on the device run `sudo spudshell actions allow-delete <folder>`. Nothing outside those folders can be deleted, and `/` and system folders are always refused.
 - End a process from the Processes page (SIGTERM or force kill) through the root helper. Off by default: turn on "Allow ending processes" in device settings. The helper signals through a pidfd after re-checking the process start time, and refuses PID 1, kernel threads, Spudshell and Tailscale. Every request is audited (ACT-006).
 
 ## v0.4.1 (2026-12-15)

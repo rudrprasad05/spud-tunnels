@@ -28,6 +28,7 @@ import (
 	"github.com/spud/spudshell/internal/helper"
 	"github.com/spud/spudshell/internal/identity"
 	"github.com/spud/spudshell/internal/node"
+	"github.com/spud/spudshell/internal/platform"
 	"github.com/spud/spudshell/internal/release"
 	"github.com/spud/spudshell/internal/settings"
 	"github.com/spud/spudshell/internal/statedir"
@@ -92,7 +93,7 @@ func main() {
 // command created are root-owned otherwise) and, after init or join, starts
 // the agent.
 func afterRoot(cmd string, cmdErr error) {
-	if os.Geteuid() != 0 || runtime.GOOS != "linux" || os.Getenv(statedir.EnvVar) != "" {
+	if os.Geteuid() != 0 || (runtime.GOOS != "linux" && !platform.Darwin) || os.Getenv(statedir.EnvVar) != "" {
 		return
 	}
 	dir := statedir.Resolve()
@@ -119,14 +120,25 @@ func afterRoot(cmd string, cmdErr error) {
 	if cmdErr != nil || (cmd != "init" && cmd != "join") {
 		return
 	}
-	if _, err := os.Stat("/etc/systemd/system/spudshell-agent.service"); err != nil {
+	if _, err := os.Stat(filepath.Join(platform.UnitDir, platform.AgentUnit)); err != nil {
 		return
 	}
-	if out, err := exec.Command("systemctl", "enable", "--now", "spudshell-agent.service").CombinedOutput(); err != nil {
-		fmt.Fprintf(os.Stderr, "could not start the agent: %s\nStart it with: sudo systemctl enable --now spudshell-agent\n", strings.TrimSpace(string(out)))
+	if err := startAgent(); err != nil {
+		fmt.Fprintf(os.Stderr, "could not start the agent: %s\n", err)
 		return
 	}
 	fmt.Println("The Spudshell agent is running. Open https://<this-device>.<your-tailnet>.ts.net:7443 from any device on your tailnet.")
+}
+
+// startAgent enables the agent service and starts it.
+func startAgent() error {
+	if platform.Darwin {
+		return platform.Launchctl(context.Background(), "restart", platform.AgentUnit)
+	}
+	if out, err := exec.Command("systemctl", "enable", "--now", platform.AgentUnit).CombinedOutput(); err != nil {
+		return fmt.Errorf("%s\nStart it with: sudo systemctl enable --now spudshell-agent", strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 func usage() {
@@ -139,6 +151,7 @@ func usage() {
   wake <device|target|MAC>     send a Wake-on-LAN packet from this device to its LAN
   auth reset                   reset the owner's credentials (root)
   actions allow-restart <unit> | deny-restart <unit> | list   edit the restart allowlist (root)
+  actions allow-delete <folder> | deny-delete <folder>        edit the delete allowlist (root)
   status                       show this device's state
   doctor                       check this device and suggest fixes
   logs [-n N]                  show recent agent logs
@@ -653,7 +666,7 @@ func allowlistPath() string {
 
 func cmdActions(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: spudshell actions allow-restart <unit> | deny-restart <unit> | list")
+		return errors.New("usage: spudshell actions allow-restart <unit> | deny-restart <unit> | allow-delete <folder> | deny-delete <folder> | list")
 	}
 	path := allowlistPath()
 	list, err := helper.ReadAllowlist(path)
@@ -663,9 +676,18 @@ func cmdActions(args []string) error {
 	switch args[0] {
 	case "list":
 		for _, u := range list {
-			fmt.Println(u)
+			fmt.Println("restart", u)
+		}
+		dirs, err := helper.ReadDeleteAllowlist(deleteAllowlistPath())
+		if err != nil {
+			return err
+		}
+		for _, d := range dirs {
+			fmt.Println("delete ", d)
 		}
 		return nil
+	case "allow-delete", "deny-delete":
+		return cmdDeleteAllowlist(args)
 	case "allow-restart", "deny-restart":
 		if len(args) != 2 {
 			return fmt.Errorf("usage: spudshell actions %s <unit>", args[0])
@@ -713,6 +735,77 @@ func cmdActions(args []string) error {
 		return nil
 	}
 	return errors.New("unknown actions command")
+}
+
+func deleteAllowlistPath() string {
+	if p := os.Getenv("SPUDSHELL_DELETE_ALLOWLIST_FILE"); p != "" {
+		return p
+	}
+	return helper.DefaultDeleteAllowlist
+}
+
+// cmdDeleteAllowlist edits the folders whose contents may be deleted (STM-003).
+func cmdDeleteAllowlist(args []string) error {
+	if len(args) != 2 {
+		return fmt.Errorf("usage: spudshell actions %s <folder>", args[0])
+	}
+	if err := requireRoot(); err != nil {
+		return err
+	}
+	path, dir := deleteAllowlistPath(), args[1]
+	list, err := helper.ReadDeleteAllowlist(path)
+	if err != nil {
+		return err
+	}
+	set := map[string]bool{}
+	for _, x := range list {
+		set[x] = true
+	}
+	if args[0] == "allow-delete" {
+		if err := helper.ValidDeleteFolder(dir); err != nil {
+			return err
+		}
+		if real, err := filepath.EvalSymlinks(dir); err != nil || real != dir {
+			return fmt.Errorf("%s must be an existing folder with no symlinks in its path", dir)
+		}
+		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+			return fmt.Errorf("%s is not a folder", dir)
+		}
+		set[dir] = true
+	} else {
+		if !set[dir] {
+			return fmt.Errorf("%s is not on the delete allowlist", dir)
+		}
+		delete(set, dir)
+	}
+	var out []string
+	for k := range set {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	body := "# Folders whose contents the Spudshell UI may delete. Edit with `spudshell actions`.\n" + strings.Join(out, "\n") + "\n"
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(body), 0o644); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	fmt.Printf("%s: %d folder(s) on the allowlist\n", path, len(out))
+	if args[0] == "deny-delete" {
+		fmt.Printf("Anything already trashed stays in %s\n", filepath.Join(dir, helper.TrashDirName))
+	}
+	if n, err := openNode(false, ""); err == nil {
+		n.Audit.Write(context.Background(), "root", "", "actions."+args[0], dir, "ok", "")
+		n.Close()
+	}
+	return nil
 }
 
 // ---- status / doctor / logs --------------------------------------------------------------------------------------
@@ -823,7 +916,7 @@ func cmdLogs(args []string) error {
 		}
 	}
 	if len(lines) == 0 {
-		fmt.Println("No agent logs are stored. Turn on the Logs source to keep them, or read the service journal: journalctl -u spudshell-agent")
+		fmt.Println("No agent logs are stored. Turn on the Logs source to keep them, or read the service log: journalctl -u spudshell-agent (Linux), /usr/local/var/log/spudshell/agent.log (macOS)")
 		return nil
 	}
 	for i := len(lines) - 1; i >= 0; i-- {

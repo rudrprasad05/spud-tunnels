@@ -6,9 +6,10 @@
 set -Eeuo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 key="${1:?usage: sign.sh <private-key.pem>}"
+key_abs="$(realpath "$key")"
 cd "$ROOT/dist"
 tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
-openssl pkeyutl -sign -rawin -inkey "$key" -in manifest.json -out "$tmp"
+openssl pkeyutl -sign -rawin -inkey "$key_abs" -in manifest.json -out "$tmp"
 base64 -w0 < "$tmp" > manifest.json.sig
 echo >> manifest.json.sig
 openssl pkeyutl -verify -rawin -pubin -inkey "$ROOT/internal/release/keys/release.pub" -in manifest.json -sigfile "$tmp" >/dev/null \
@@ -16,4 +17,5 @@ openssl pkeyutl -verify -rawin -pubin -inkey "$ROOT/internal/release/keys/releas
 # The installer embeds the same public key.
 grep -qF "$(sed -n 2p "$ROOT/internal/release/keys/release.pub")" install.sh \
   || { echo "install.sh does not embed the release public key" >&2; exit 1; }
+python3 -I "$ROOT/scripts/release/sshsig.py" "$key_abs" manifest.json
 echo "signed dist/manifest.json"

@@ -66,3 +66,52 @@ jobs:
       - name: npm audit (production dependencies)
         run: npm audit --omit=dev --audit-level=high
         working-directory: web/dashboard
+
+  # Installs an unreleased build on real macOS with a throwaway signing key.
+  # Tailscale is absent, so this covers the installer, the service account,
+  # launchd, the helper and uninstall, not the agent.
+  macos-package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.25.x"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Build and sign with a throwaway key
+        run: |
+          npm ci --prefix web/dashboard
+          make ui
+          scripts/release/build.sh v0.0.1 darwin/amd64 darwin/arm64
+          openssl genpkey -algorithm ed25519 -out "$RUNNER_TEMP/k.pem"
+          openssl pkey -in "$RUNNER_TEMP/k.pem" -pubout -out "$RUNNER_TEMP/k.pub"
+          openssl pkeyutl -sign -rawin -inkey "$RUNNER_TEMP/k.pem" -in dist/manifest.json | base64 -w0 > dist/manifest.json.sig
+          python3 -I scripts/release/sshsig.py "$RUNNER_TEMP/k.pem" dist/manifest.json
+          sed -i "s|^MCowBQ.*|$(sed -n 2p "$RUNNER_TEMP/k.pub")|" dist/install.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-dist
+          path: dist
+
+  macos-install:
+    needs: macos-package
+    runs-on: macos-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-dist
+          path: serve/v0.0.1
+      - name: Install, check, uninstall
+        run: |
+          python3 -m http.server 8000 --bind 127.0.0.1 --directory serve >/dev/null 2>&1 &
+          sleep 2
+          sudo env SPUDSHELL_VERSION=v0.0.1 SPUDSHELL_RELEASE_BASE=http://127.0.0.1:8000 bash serve/v0.0.1/install.sh
+          sleep 3
+          sudo launchctl print system/com.spudshell.helper | grep 'state = running'
+          id spudshell
+          spudshell version
+          sudo spudshell doctor || true
+          sudo spudshell uninstall --purge --yes
+          ! id spudshell

@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -24,7 +26,26 @@ const Kind = "tailscale"
 type Runner func(ctx context.Context, name string, args ...string) ([]byte, error)
 
 func execRunner(ctx context.Context, name string, args ...string) ([]byte, error) {
-	return exec.CommandContext(ctx, name, args...).CombinedOutput()
+	cmd := exec.CommandContext(ctx, name, args...)
+	// The macOS app's binary only acts as a CLI when told to.
+	cmd.Env = append(os.Environ(), "TAILSCALE_BE_CLI=1")
+	return cmd.CombinedOutput()
+}
+
+// findBinary locates the CLI. launchd services get a minimal PATH, so the
+// usual macOS install locations are checked too.
+func findBinary() string {
+	if p, err := exec.LookPath("tailscale"); err == nil {
+		return p
+	}
+	if runtime.GOOS == "darwin" {
+		for _, p := range []string{"/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"} {
+			if _, err := os.Stat(p); err == nil {
+				return p
+			}
+		}
+	}
+	return "tailscale"
 }
 
 type Transport struct {
@@ -40,7 +61,7 @@ type Transport struct {
 }
 
 func New() *Transport {
-	return &Transport{Binary: "tailscale", Timeout: 4 * time.Second, Run: execRunner, Dialer: net.Dialer{Timeout: 5 * time.Second}}
+	return &Transport{Binary: findBinary(), Timeout: 4 * time.Second, Run: execRunner, Dialer: net.Dialer{Timeout: 5 * time.Second}}
 }
 
 func (t *Transport) Kind() string { return Kind }

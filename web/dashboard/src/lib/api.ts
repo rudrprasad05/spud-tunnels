@@ -927,3 +927,58 @@ export const restartUnit = (id: string, unit: string) =>
     deviceId: id,
     confirm: unit,
   });
+
+// ---- Storage map (STM-001..003) ----
+export type StorageNode = {
+  name: string;
+  path?: string;
+  itemId?: string;
+  bytes: number;
+  files: number;
+  dir: boolean;
+  deletable: boolean;
+  other?: boolean;
+  children?: StorageNode[];
+};
+export type StorageView = {
+  state: "none" | "running" | "done" | "failed";
+  root?: string;
+  finishedAt?: number;
+  seen: number;
+  skipped: number;
+  truncated?: boolean;
+  error?: string;
+  node?: StorageNode;
+  roots: string[];
+  allowlist: string[];
+};
+export type StorageMap = { enabled: boolean; deleteEnabled: boolean; error?: string; view?: StorageView };
+export type TrashItem = {
+  id: string;
+  root: string;
+  path: string;
+  name: string;
+  dir: boolean;
+  bytes: number;
+  trashedAt: number;
+};
+type StorageResult = { item: TrashItem; dryRun?: boolean };
+
+/** Moving or purging a large folder takes longer than an ordinary request. */
+const storageAction = (id: string, action: string, body: object) =>
+  request<StorageResult>(
+    dev(id, `/actions/${action}`),
+    { method: "POST", body: JSON.stringify({ ...body, deviceId: id }) },
+    90_000,
+  );
+export const getStorageMap = (id: string, path: string) =>
+  request<StorageMap>(dev(id, `/storage/map${path ? `?path=${enc(path)}` : ""}`), {}, 30_000);
+export const scanStorage = (id: string, path: string) =>
+  send<StorageView>("POST", dev(id, "/storage/map/scan"), { path });
+export const getTrash = (id: string) => request<{ items: TrashItem[] }>(dev(id, "/storage/trash"));
+export const trashPath = (id: string, n: StorageNode, confirm: string) =>
+  storageAction(id, "trash", { path: n.path, itemId: n.itemId, confirm });
+export const restoreTrash = (id: string, t: TrashItem) =>
+  storageAction(id, "trash-restore", { root: t.root, id: t.id });
+export const purgeTrash = (id: string, t: TrashItem, confirm: string) =>
+  storageAction(id, "trash-purge", { root: t.root, id: t.id, confirm });

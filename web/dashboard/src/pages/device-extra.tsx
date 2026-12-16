@@ -16,6 +16,7 @@ import {
 import { DevicePage } from "@/components/kana/device-page";
 import { CollectionGate, QueryBoundary } from "@/components/kana/collection";
 import { LineChart } from "@/components/kana/line-chart";
+import { StorageMapSection } from "@/components/kana/storage-map";
 import { EmptyState, Panel, StatCard } from "@/components/kana/page";
 import { SpecList } from "@/components/kana/spec";
 import { ToneBadge } from "@/components/kana/status";
@@ -200,7 +201,7 @@ export function DeviceProcessesPage() {
 }
 
 export function DeviceStoragePage() {
-  const { id } = useCurrentDevice();
+  const { id, device } = useCurrentDevice();
   const q = useStorage(id);
   return (
     <DevicePage>
@@ -296,6 +297,7 @@ export function DeviceStoragePage() {
           </>
         )}
       </QueryBoundary>
+      {id ? <StorageMapSection key={id} device={{ id, name: device?.name ?? "this device" }} /> : null}
     </DevicePage>
   );
 }

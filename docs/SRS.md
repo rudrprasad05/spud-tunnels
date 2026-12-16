@@ -367,7 +367,7 @@ No manual scripts, service shutdowns or reconfiguration may be required. Device-
 
 **ACT-001** Spudshell MUST NOT expose a general interactive shell, arbitrary command prompt or browser terminal.
 
-**ACT-002** Phase 1 has exactly three actions: reboot (ACT-003, ACT-004), restarting an allowlisted systemd unit (ACT-005) and ending a process (ACT-006). All are performed by the privileged helper, and only if the action is enabled on the target device (MGT-003).
+**ACT-002** Phase 1 has exactly four actions: reboot (ACT-003, ACT-004), restarting an allowlisted systemd unit (ACT-005), ending a process (ACT-006) and managing files in allowlisted folders (STM-002). All are performed by the privileged helper, and only if the action is enabled on the target device (MGT-003).
 
 **ACT-003** Reboot MUST require a confirmation that shows the target's display name and immutable ID, and asks the owner to retype the display name.
 
@@ -451,6 +451,22 @@ from the journal or auth log. These events are sensitive. This source MUST defau
 
 **INS-011 Diagnostics bundle.** The owner MUST be able to download a diagnostics bundle for a device. It contains versions, configuration with secrets removed, recent agent logs, collector status and storage usage. It MUST pass redaction (SEC-004), and generating it MUST be audited.
 
+### 5.17 Storage map and file deletion
+
+All of this is Linux only. Other platforms report _unsupported_.
+
+**STM-001** If "Storage map" is enabled on a device (MGT-003; off by default), the owner MUST be able to scan a filesystem or an allowlisted folder and see which folders and files use the space. The scan runs on request in the privileged helper, stays on one filesystem, never follows symlinks, uses bounded memory and stores nothing on disk. File contents MUST NOT be read.
+
+**STM-002** If "Allow deleting files" is enabled on a device (off by default), the owner MUST be able to move a file or folder to a trash, restore it, or delete it permanently from the trash. Restore MUST NOT overwrite anything. Nothing is purged automatically. Trashing and purging MUST require a confirmation that names the item and the device and asks the owner to retype the item's name. Every request MUST be audited.
+
+**STM-003** Deletion MUST be limited by these rules, all enforced by the helper:
+
+- Only items inside a folder on the device's **delete allowlist** may be trashed. The allowlist starts empty, is owned by root, and is edited only through the local CLI (`spudshell actions allow-delete <folder>`), never from the UI or a hub.
+- `/`, system folders, Spudshell's and Tailscale's files, the temporary folders and the top-level folders `/home`, `/root`, `/var`, `/srv`, `/mnt`, `/media` and `/opt` are refused even if listed.
+- An allowlisted folder itself, anything that is or contains a mount point, and any path through a symlink are refused.
+- The item MUST still be the one the owner was shown (same device and inode).
+- Each allowlisted folder has its own trash, owned by root with mode 0700.
+
 ## 6. Release and supply-chain requirements
 
 Spudshell is distributed as open source, and every installation trusts the project's releases. These requirements apply from the first public release.
@@ -506,9 +522,10 @@ Compromise of the GitHub account or CI MUST NOT, by itself, allow a release that
 - restart an allowlisted systemd unit (ACT-005);
 - send SIGTERM or SIGKILL to one process named by pid and start time (ACT-006);
 - read-only disk health queries (INS-002);
+- scanning for the storage map (STM-001), and trashing, restoring and purging within the delete allowlist (STM-002, STM-003);
 - privileged reads needed for metrics, logs, OS status, processes, listening ports or security events, enumerated in implementation documentation.
 
-**SEC-007** The helper MUST NOT provide general-purpose command execution, arbitrary file writes or destructive filesystem operations.
+**SEC-007** The helper MUST NOT provide general-purpose command execution, arbitrary file writes or destructive filesystem operations. The only exception is STM-002, within the limits of STM-003.
 
 **SEC-008** Fleet-shared state MUST be accepted only from paired peers and only when it carries a valid owner-session origin. Unauthenticated data MUST NOT overwrite it.
 
@@ -547,7 +564,7 @@ The following are outside Phase 1 and MUST NOT be added incidentally:
 
 - Spudshell's own tunnel, coordination service or relay (Appendix A).
 - Custom or multi-step actions (Appendix B). Restarting allowlisted systemd units _is_ in Phase 1 (ACT-005).
-- Any process, container or file mutation other than ACT-002's three actions.
+- Any process, container or file mutation other than ACT-002's four actions.
 - Multi-user support, RBAC, organizations or external identity providers.
 - Windows clients and native mobile apps.
 - Package-manager publication.

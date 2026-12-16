@@ -82,6 +82,10 @@ type Telemetry struct {
 func CollectTelemetry(agentVersion string) (Telemetry, error) {
 	t := Telemetry{CollectedAt: time.Now().UTC(), AgentVersion: agentVersion, Architecture: runtime.GOARCH}
 	t.Hostname, _ = os.Hostname()
+	if runtime.GOOS == "darwin" {
+		collectDarwin(&t)
+		return t, nil
+	}
 	t.OS, t.OSVersion = osRelease()
 	t.Kernel = kernelVersion()
 	t.CPU = collectCPU()
@@ -429,6 +433,9 @@ func collectNetwork() ([]NetworkInterface, []string) {
 	return out, ips
 }
 func collectUptime() (uint64, *time.Time) {
+	if runtime.GOOS == "darwin" {
+		return darwinUptime()
+	}
 	b, err := os.ReadFile("/proc/uptime")
 	if err != nil {
 		return 0, nil
@@ -446,6 +453,9 @@ func collectUptime() (uint64, *time.Time) {
 	return uptime, &boot
 }
 func osRelease() (string, string) {
+	if runtime.GOOS == "darwin" {
+		return darwinRelease()
+	}
 	b, err := os.ReadFile("/etc/os-release")
 	if err != nil {
 		return runtime.GOOS, ""

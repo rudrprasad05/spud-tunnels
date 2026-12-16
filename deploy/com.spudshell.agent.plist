@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.spudshell.agent</string>
+  <key>ProgramArguments</key><array><string>/usr/local/bin/spudshell-agent</string></array>
+  <key>UserName</key><string>spudshell</string>
+  <key>GroupName</key><string>spudshell</string>
+  <key>EnvironmentVariables</key>
+  <dict><key>SPUDSHELL_STATE_DIR</key><string>/usr/local/var/spudshell</string></dict>
+  <key>Umask</key><integer>63</integer>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key><integer>5</integer>
+  <key>StandardOutPath</key><string>/usr/local/var/log/spudshell/agent.log</string>
+  <key>StandardErrorPath</key><string>/usr/local/var/log/spudshell/agent.log</string>
+</dict>
+</plist>

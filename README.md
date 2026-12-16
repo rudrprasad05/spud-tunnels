@@ -12,10 +12,14 @@ Spudshell's own encrypted peer-to-peer network is deferred to Phase 2.
 
 > **Status:** Phase 1 is implemented for Linux (amd64, arm64): the agent, the privileged
 > helper, the dashboard, pairing, alerts with email, and signed self-updating releases.
-> macOS builds compile, but installing and updating on macOS is not released yet.
+> macOS support is in progress and not yet tested on a Mac: installer, launchd services,
+> self-update and CPU, memory, storage and load metrics. Linux-only sources show as unsupported.
 > Owner setup steps are in [docs/launch-checklist.md](docs/launch-checklist.md).
 
 ## Install
+
+The same commands work on Linux and macOS. On macOS, install and connect Tailscale first
+(`brew install tailscale` is the recommended variant).
 
 ```bash
 curl -fsSL https://github.com/rudrprasad05/spud-tunnels/releases/latest/download/install.sh | sudo bash

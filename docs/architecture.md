@@ -137,11 +137,13 @@ The helper is a separate root service that listens on a Unix socket. Only the `s
 | `update.rollback` | Target version, which must be locally retained |
 | `system.reboot` | Request ID (already confirmed and audited by the agent) |
 | `systemd.restart` | Exact unit name. The helper re-checks it against the root-owned restart allowlist and refuses Spudshell and Tailscale units (ACT-005) |
+| `storage.scan` | Start a scan of a mount point or allowlisted folder, or view part of the last one (STM-001) |
+| `storage.trash`, `storage.restore`, `storage.purge`, `storage.trash_list` | Only within the root-owned delete allowlist. Paths are resolved with `openat2` without following symlinks or crossing mounts (STM-002, STM-003) |
 | `disk.health` | Disk device path from the helper's own enumeration. Runs `smartctl`/NVMe queries read-only (INS-002) |
 | `docker.query` | One of `list`, `inspect`, `stats`, `events`, `logs`, with a container ID and bounded options. It never forwards raw API paths. |
 | `read.*` | Enumerated privileged reads (for example SMART-free temperature sources, or journal access if group membership is not used) |
 
-Unknown operations or parameters are rejected. The helper has no shell, no arbitrary exec and no arbitrary file write.
+Unknown operations or parameters are rejected. The helper has no shell, no arbitrary exec and no arbitrary file write. Its only file mutations are the trash operations above.
 
 ## 7. Updates and releases (SRS §5.13, §6)
 

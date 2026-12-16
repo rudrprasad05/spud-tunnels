@@ -37,6 +37,8 @@ const LABEL: Record<string, string> = {
   reboot: "Reboot from the UI",
   restart: "Restart allowlisted units",
   end_process: "End processes",
+  storage_map: "Storage map",
+  delete_files: "Delete files",
 };
 
 function Source({

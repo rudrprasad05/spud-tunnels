@@ -14,6 +14,7 @@ import (
 
 	"github.com/spud/spudshell/internal/helper"
 	"github.com/spud/spudshell/internal/logx"
+	"github.com/spud/spudshell/internal/platform"
 	"log/slog"
 )
 
@@ -25,6 +26,7 @@ func main() {
 		allowUser  = flag.String("user", "spudshell", "service account allowed to connect")
 		allowUID   = flag.Int("uid", -1, "allowed uid (overrides -user; development)")
 		allowlist  = flag.String("allowlist", envOr("SPUDSHELL_ALLOWLIST_FILE", "/etc/spudshell/restart-allowlist"), "root-owned restart allowlist")
+		deletes    = flag.String("delete-allowlist", envOr("SPUDSHELL_DELETE_ALLOWLIST_FILE", helper.DefaultDeleteAllowlist), "root-owned delete allowlist")
 		dry        = flag.Bool("dry-run", false, "log reboot and restart requests instead of acting")
 		dockerSock = flag.String("docker-socket", "/var/run/docker.sock", "docker engine socket")
 		showVer    = flag.Bool("version", false, "print version")
@@ -47,12 +49,12 @@ func main() {
 		uid = uint32(os.Geteuid())
 	}
 	log := logx.New(os.Stderr, slog.LevelInfo)
-	s := &helper.Server{Version: version, Log: log, DryRun: *dry, AllowUID: uid, AllowlistFile: *allowlist, DockerSocket: *dockerSock}
+	s := &helper.Server{Version: version, Log: log, DryRun: *dry, AllowUID: uid, AllowlistFile: *allowlist, DeleteAllowlistFile: *deletes, DockerSocket: *dockerSock}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	log.Info("helper starting", "socket", *socket, "allowedUid", uid, "dryRun", *dry)
-	if os.Geteuid() == 0 && !*dry {
-		go helper.EnsureTools(ctx, log, "/var/lib/spudshell-update")
+	if os.Geteuid() == 0 && !*dry && !platform.Darwin {
+		go helper.EnsureTools(ctx, log, platform.UpdateDir)
 	}
 	if err := s.Listen(ctx, *socket); err != nil {
 		fmt.Fprintln(os.Stderr, "helper error:", err)

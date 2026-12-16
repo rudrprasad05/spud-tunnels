@@ -9,10 +9,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/spud/spudshell/internal/helper"
+	"github.com/spud/spudshell/internal/platform"
 	"github.com/spud/spudshell/internal/release"
+	"github.com/spud/spudshell/internal/statedir"
 )
 
 func helperCall(op string, params, result any) error {
@@ -152,15 +155,16 @@ func cmdUninstall(args []string) error {
 	purge := fs.Bool("purge", false, "also delete this device's data, identity and the service account")
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
 	_ = fs.Parse(args)
-	if runtime.GOOS != "linux" {
-		return errors.New("uninstall is only automated on Linux")
+	if runtime.GOOS != "linux" && !platform.Darwin {
+		return errors.New("uninstall is only automated on Linux and macOS")
 	}
 	if err := requireRoot(); err != nil {
 		return err
 	}
-	what := "binaries, services and configuration (device data in /var/lib/spudshell is kept)"
+	data := statedir.Default(0)
+	what := "binaries, services and configuration (device data in " + data + " is kept)"
 	if *purge {
-		what = "binaries, services, configuration, ALL device data and identity in /var/lib/spudshell, and the spudshell user"
+		what = "binaries, services, configuration, ALL device data and identity in " + data + ", and the spudshell user"
 	}
 	if !*yes && !askYes("Remove Spudshell: "+what+"?") {
 		return errors.New("cancelled")
@@ -169,6 +173,10 @@ func cmdUninstall(args []string) error {
 		if out, err := exec.Command(name, a...).CombinedOutput(); err != nil {
 			fmt.Fprintf(os.Stderr, "  (%s %v: %s)\n", name, a, string(out))
 		}
+	}
+	if platform.Darwin {
+		uninstallDarwin(run, *purge)
+		return nil
 	}
 	run("systemctl", "disable", "--now", "spudshell-agent.service", "spudshell-helper.service")
 	// Wake-on-LAN re-arm units (spudshell-wol@<iface>). The NIC keeps its
@@ -192,8 +200,31 @@ func cmdUninstall(args []string) error {
 		_ = os.RemoveAll("/var/lib/spudshell")
 		run("userdel", "spudshell")
 	}
+	removed()
+	return nil
+}
+
+func removed() {
 	_ = os.Remove("/usr/local/bin/spudshell")
 	fmt.Println("Spudshell was removed from this device.")
 	fmt.Println("Other devices will show it as offline. Remove it from the fleet on another device: Devices > this device > Remove.")
-	return nil
+}
+
+func uninstallDarwin(run func(string, ...string), purge bool) {
+	for _, unit := range []string{platform.AgentUnit, platform.HelperUnit} {
+		run("/bin/launchctl", "bootout", "system/"+strings.TrimSuffix(unit, ".plist"))
+		_ = os.Remove(filepath.Join(platform.UnitDir, unit))
+	}
+	for _, f := range []string{"/usr/local/bin/spudshell-agent", "/usr/local/bin/spudshell-helper", "/etc/newsyslog.d/spudshell.conf"} {
+		_ = os.Remove(f)
+	}
+	_ = os.RemoveAll(platform.UpdateDir)
+	_ = os.RemoveAll("/etc/spudshell")
+	_ = os.RemoveAll("/usr/local/var/log/spudshell")
+	if purge {
+		_ = os.RemoveAll(statedir.Default(0))
+		run("/usr/bin/dscl", ".", "-delete", "/Users/spudshell")
+		run("/usr/bin/dscl", ".", "-delete", "/Groups/spudshell")
+	}
+	removed()
 }

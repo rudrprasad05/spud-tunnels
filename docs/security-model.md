@@ -9,7 +9,8 @@
 - **Device-to-device:** agents talk to each other over mutual TLS using keys pinned at pairing. An IP address, including a Tailscale address, is never treated as proof of identity (SEC-002).
 - **Least privilege:**
   - The agent runs as an unprivileged user.
-  - A separate helper does the few root-level tasks (installing updates, rebooting, read-only Docker access), and it refuses anything else.
+  - A separate helper does the few root-level tasks (installing updates, rebooting, read-only Docker access, and the storage map), and it refuses anything else.
+  - If you turn on file deletion, anyone who controls your owner login can permanently delete what is inside the folders you put on that device's delete allowlist. The helper refuses everything outside them, and system folders even if listed. Keep the list narrow.
   - There is no remote shell and no way to run arbitrary commands from the UI.
   - Docker cannot be changed through Spudshell (SEC-005 to SEC-007, DCK-004, DCK-005).
 - **Updates:** releases must carry a signature from an offline maintainer key. A compromised GitHub account or CI pipeline alone cannot push code to your devices. Downgrades are refused, and broken updates roll back automatically (§6, UPD-005, UPD-007).

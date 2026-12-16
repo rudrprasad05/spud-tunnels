@@ -3,6 +3,7 @@ package collectors
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"time"
 )
 
@@ -34,10 +35,15 @@ const (
 // table; the latest full reading is kept as a snapshot for the live view.
 type SystemMetrics struct{}
 
-func (SystemMetrics) Name() string             { return "metrics" }
-func (SystemMetrics) OptIn() string            { return "metrics" }
-func (SystemMetrics) Interval() time.Duration  { return 30 * time.Second }
-func (SystemMetrics) Platform() (bool, string) { return Linux() }
+func (SystemMetrics) Name() string            { return "metrics" }
+func (SystemMetrics) OptIn() string           { return "metrics" }
+func (SystemMetrics) Interval() time.Duration { return 30 * time.Second }
+func (SystemMetrics) Platform() (bool, string) {
+	if runtime.GOOS == "darwin" {
+		return true, ""
+	}
+	return Linux()
+}
 func (SystemMetrics) Storage() Storage {
 	return Storage{SeriesPrefixes: []string{"cpu.", "mem.", "disk.", "temp", "fan", "load.", "psi"}, SnapshotKinds: []string{"telemetry"}}
 }

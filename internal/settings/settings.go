@@ -23,9 +23,12 @@ const (
 	Reboot     = "reboot"
 	Restart    = "restart"
 	EndProcess = "end_process"
+	// StorageMap shows file and folder names; DeleteFiles trashes them.
+	StorageMap  = "storage_map"
+	DeleteFiles = "delete_files"
 )
 
-var Keys = []string{Metrics, Logs, Docker, Services, OSUpdates, Processes, DiskHealth, Ports, Security, Reboot, Restart, EndProcess}
+var Keys = []string{Metrics, Logs, Docker, Services, OSUpdates, Processes, DiskHealth, Ports, Security, Reboot, Restart, EndProcess, StorageMap, DeleteFiles}
 
 // Info explains each source before it is enabled (MGT-005).
 type Info struct {
@@ -50,6 +53,8 @@ var Catalog = []Info{
 	{Reboot, "Allow reboot", "Lets the owner reboot this device from the UI after typing its name.", "No data is collected.", 0, false},
 	{Restart, "Allow unit restart", "Lets the owner restart units on this device's restart allowlist. The allowlist is edited only with the local CLI.", "No data is collected.", 0, false},
 	{EndProcess, "Allow ending processes", "Lets the owner end a process from the Processes page with SIGTERM or SIGKILL. Spudshell, Tailscale, PID 1 and kernel threads are always refused.", "No data is collected.", 0, false},
+	{StorageMap, "Storage map", "A map of which folders and files use the disk, scanned on request by the privileged helper.", "Shows file and folder names, including those in home folders, to the owner. File contents are never read. Nothing is stored on disk.", 0, true},
+	{DeleteFiles, "Allow deleting files", "Lets the owner move files and folders to a trash, restore them or purge them. Only inside folders on this device's delete allowlist, which is edited only with the local CLI.", "No data is collected.", 0, false},
 }
 
 type Settings struct {

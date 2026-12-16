@@ -51,7 +51,7 @@ jobs:
       - name: Build
         run: |
           make ui
-          scripts/release/build.sh "$TAG" linux/amd64 linux/arm64
+          scripts/release/build.sh "$TAG"
 
       - name: Sign the manifest
         env:
@@ -80,4 +80,4 @@ jobs:
           notes="Install: \`curl -fsSL https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/install.sh | sudo bash\`
           Installed devices update themselves automatically."
           gh release create "$TAG" --title "$TAG" --generate-notes --notes "$notes" $pre \
-            dist/*.tar.gz dist/manifest.json dist/manifest.json.sig dist/install.sh dist/SHA256SUMS
+            dist/*.tar.gz dist/manifest.json dist/manifest.json.sig dist/manifest.json.sshsig dist/install.sh dist/SHA256SUMS

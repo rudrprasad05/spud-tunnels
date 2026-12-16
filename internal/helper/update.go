@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/spud/spudshell/internal/platform"
 	"github.com/spud/spudshell/internal/release"
 )
 
@@ -75,9 +76,9 @@ type UpdateState struct {
 var releaseBinaries = []string{"spudshell", "spudshell-agent", "spudshell-helper"}
 
 // Unit files a release artifact may contain.
-var releaseUnits = []string{"spudshell-agent.service", "spudshell-helper.service"}
+var releaseUnits = []string{platform.AgentUnit, platform.HelperUnit}
 
-const AgentUnit = "spudshell-agent.service"
+var AgentUnit = platform.AgentUnit
 
 // Updater holds the paths and seams for self-update. Zero values fall back to
 // production defaults.
@@ -114,10 +115,10 @@ func (u *Updater) init() {
 			u.BinDir = "/usr/local/bin"
 		}
 		if u.UnitDir == "" {
-			u.UnitDir = "/etc/systemd/system"
+			u.UnitDir = platform.UnitDir
 		}
 		if u.WorkDir == "" {
-			u.WorkDir = "/var/lib/spudshell-update"
+			u.WorkDir = platform.UpdateDir
 		}
 		if u.Source == nil {
 			u.Source = release.NewSource()
@@ -127,6 +128,9 @@ func (u *Updater) init() {
 		}
 		if u.Systemctl == nil {
 			u.Systemctl = func(ctx context.Context, args ...string) error {
+				if platform.Darwin {
+					return platform.Launchctl(ctx, args...)
+				}
 				out, err := exec.CommandContext(ctx, "systemctl", args...).CombinedOutput()
 				if err != nil {
 					return fmt.Errorf("systemctl %s: %s", strings.Join(args, " "), strings.TrimSpace(string(out)))
@@ -145,7 +149,7 @@ func (u *Updater) init() {
 				// Replace this process with the new helper. The listener is
 				// close-on-exec; the new process recreates the socket.
 				if err := syscall.Exec(bin, os.Args, os.Environ()); err != nil {
-					u.Log.Error("could not restart into the new helper; exiting so systemd restarts it", "error", err)
+					u.Log.Error("could not restart into the new helper; exiting so the service manager restarts it", "error", err)
 					os.Exit(75)
 				}
 			}
@@ -161,7 +165,7 @@ func (u *Updater) init() {
 }
 
 func (u *Updater) supported() (bool, string) {
-	if runtime.GOOS != "linux" {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		return false, "Self-update is not available on " + runtime.GOOS + " yet."
 	}
 	if u.DryRun {

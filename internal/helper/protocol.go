@@ -7,6 +7,7 @@ package helper
 import (
 	"encoding/json"
 	"errors"
+	"github.com/spud/spudshell/internal/platform"
 	"regexp"
 	"strings"
 )
@@ -15,7 +16,7 @@ import (
 const ProtocolVersion = 1
 
 // DefaultSocket is where the helper listens in production.
-const DefaultSocket = "/run/spudshell/helper.sock"
+var DefaultSocket = platform.HelperSocket
 
 // Operation names.
 const (
@@ -31,7 +32,8 @@ const (
 
 // Ops lists every operation the helper accepts. Anything else is refused.
 var Ops = []string{OpReboot, OpRestartUnit, OpDockerQuery, OpDiskHealth, OpReadAuth, OpReadSockets, OpUnitStatus, OpWoL, OpSignalProc,
-	OpUpdateStatus, OpUpdateReady, OpUpdateApply, OpUpdateRollback}
+	OpUpdateStatus, OpUpdateReady, OpUpdateApply, OpUpdateRollback,
+	OpStorageScan, OpStorageTrash, OpStorageList, OpStorageRestore, OpStoragePurge}
 
 type Hello struct {
 	Hello   int      `json:"hello"`

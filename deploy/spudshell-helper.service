@@ -11,7 +11,8 @@ RuntimeDirectory=spudshell
 RuntimeDirectoryMode=0755
 Environment=SPUDSHELL_ALLOWLIST_FILE=/etc/spudshell/restart-allowlist
 NoNewPrivileges=true
-ProtectHome=true
+# The storage map must see home folders (STM-001).
+ProtectHome=false
 PrivateTmp=true
 
 [Install]
