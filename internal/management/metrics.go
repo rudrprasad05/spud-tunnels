@@ -14,6 +14,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 type CpuMetrics struct {
@@ -454,18 +456,11 @@ func osRelease() (string, string) {
 	return name, vals["VERSION_ID"]
 }
 func kernelVersion() string {
-	var u syscall.Utsname
-	if syscall.Uname(&u) != nil {
+	var u unix.Utsname
+	if unix.Uname(&u) != nil {
 		return ""
 	}
-	buf := make([]byte, 0, len(u.Release))
-	for _, v := range u.Release {
-		if v == 0 {
-			break
-		}
-		buf = append(buf, byte(v))
-	}
-	return string(buf)
+	return unix.ByteSliceToString(u.Release[:])
 }
 
 func SaveTelemetry(dir string, value Telemetry) error {

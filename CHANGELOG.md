@@ -1,11 +1,15 @@
 # Changelog
 
-## Unreleased
+## v0.4.4 (2026-12-16)
 
 ### Added
+- macOS is a supported platform: `install-release.sh` installs, starts and self-updates Spudshell on macOS (amd64, arm64) as launchd daemons, with its own service account and real device metrics (CPU, memory, disk, network, load) collected through `sysctl`/`vm_stat`/`df`/`top`. CI installs and uninstalls an unsigned build on a real `macos-latest` runner on every run.
 - Storage map on the Storage page: a sunburst of what uses the disk, scanned on request. Off by default: turn on "Storage map" in device settings.
 - Move files and folders to a trash, restore them or delete them permanently. Off by default: turn on "Allow deleting files", then on the device run `sudo spudshell actions allow-delete <folder>`. Nothing outside those folders can be deleted, and `/` and system folders are always refused.
 - End a process from the Processes page (SIGTERM or force kill) through the root helper. Off by default: turn on "Allow ending processes" in device settings. The helper signals through a pidfd after re-checking the process start time, and refuses PID 1, kernel threads, Spudshell and Tailscale. Every request is audited (ACT-006).
+
+### Fixed
+- `go build ./...` failed on macOS: `internal/management` (an unused duplicate of `internal/collectors`, kept only for the frozen `phase2/` tree) called `syscall.Uname`, which does not exist on Darwin. Switched to `golang.org/x/sys/unix.Uname`, like `internal/collectors/sysinfo.go` already does.
 
 ## v0.4.1 (2026-12-15)
 
