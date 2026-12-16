@@ -21,6 +21,7 @@ var DefaultSocket = platform.HelperSocket
 // Operation names.
 const (
 	OpReboot      = "system.reboot"
+	OpShutdown    = "system.shutdown"
 	OpRestartUnit = "systemd.restart"
 	OpDockerQuery = "docker.query"
 	OpDiskHealth  = "disk.health"
@@ -31,7 +32,7 @@ const (
 )
 
 // Ops lists every operation the helper accepts. Anything else is refused.
-var Ops = []string{OpReboot, OpRestartUnit, OpDockerQuery, OpDiskHealth, OpReadAuth, OpReadSockets, OpUnitStatus, OpWoL, OpSignalProc,
+var Ops = []string{OpReboot, OpShutdown, OpRestartUnit, OpDockerQuery, OpDiskHealth, OpReadAuth, OpReadSockets, OpUnitStatus, OpWoL, OpSignalProc,
 	OpUpdateStatus, OpUpdateReady, OpUpdateApply, OpUpdateRollback,
 	OpStorageScan, OpStorageTrash, OpStorageList, OpStorageRestore, OpStoragePurge}
 

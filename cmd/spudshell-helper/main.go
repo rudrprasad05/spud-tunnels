@@ -27,7 +27,7 @@ func main() {
 		allowUID   = flag.Int("uid", -1, "allowed uid (overrides -user; development)")
 		allowlist  = flag.String("allowlist", envOr("SPUDSHELL_ALLOWLIST_FILE", "/etc/spudshell/restart-allowlist"), "root-owned restart allowlist")
 		deletes    = flag.String("delete-allowlist", envOr("SPUDSHELL_DELETE_ALLOWLIST_FILE", helper.DefaultDeleteAllowlist), "root-owned delete allowlist")
-		dry        = flag.Bool("dry-run", false, "log reboot and restart requests instead of acting")
+		dry        = flag.Bool("dry-run", false, "log reboot, shutdown and restart requests instead of acting")
 		dockerSock = flag.String("docker-socket", "/var/run/docker.sock", "docker engine socket")
 		showVer    = flag.Bool("version", false, "print version")
 	)

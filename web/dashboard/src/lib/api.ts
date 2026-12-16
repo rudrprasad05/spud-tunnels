@@ -915,11 +915,12 @@ export const endProcess = (id: string, p: Process, signal: ProcessSignal) =>
     dev(id, "/actions/end-process"),
     { pid: p.pid, startTicks: p.startTicks, name: p.name, signal, deviceId: id },
   );
-export const rebootDevice = (id: string, confirm: string) =>
-  send<{ action: string; status: string; dryRun: boolean; message: string; maintenanceUntil: number }>(
+export type PowerAction = "reboot" | "shutdown";
+export const powerDevice = (id: string, action: PowerAction, confirm: string) =>
+  send<{ action: string; status: string; dryRun: boolean; message: string; maintenanceUntil?: number }>(
     "POST",
-    dev(id, "/actions/reboot"),
-    { action: "reboot", deviceId: id, confirm },
+    dev(id, `/actions/${action}`),
+    { action, deviceId: id, confirm },
   );
 export const restartUnit = (id: string, unit: string) =>
   send<{ unit: string; status: string; dryRun: boolean }>("POST", dev(id, "/actions/restart-unit"), {

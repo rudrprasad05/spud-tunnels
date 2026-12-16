@@ -70,6 +70,13 @@ func TestUnknownOpsAndParamsRefused(t *testing.T) {
 	if err != nil || r.(map[string]any)["dryRun"] != true {
 		t.Errorf("dry-run reboot: %v %v", r, err)
 	}
+	if _, err := s.Dispatch(ctx, Request{Op: OpShutdown, Params: json.RawMessage(`{}`)}); err == nil {
+		t.Error("shutdown without request id accepted")
+	}
+	r, err = s.Dispatch(ctx, Request{Op: OpShutdown, Params: json.RawMessage(`{"requestId":"abc"}`)})
+	if err != nil || r.(map[string]any)["dryRun"] != true {
+		t.Errorf("dry-run shutdown: %v %v", r, err)
+	}
 	if _, err := s.Dispatch(ctx, Request{Op: OpDiskHealth, Params: json.RawMessage(`{"device":"/etc/passwd"}`)}); err == nil {
 		t.Error("non-disk path accepted for disk.health")
 	}

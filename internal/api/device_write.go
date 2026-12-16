@@ -689,55 +689,78 @@ type rebootReq struct {
 // MaintenanceWindow suppresses alerts while a device reboots (ALR-006).
 const MaintenanceWindow = 15 * time.Minute
 
-func (s *Server) devReboot(w http.ResponseWriter, r *http.Request) {
+func (s *Server) devReboot(w http.ResponseWriter, r *http.Request)   { s.devPower(w, r, "reboot") }
+func (s *Server) devShutdown(w http.ResponseWriter, r *http.Request) { s.devPower(w, r, "shutdown") }
+
+// devPower reboots or shuts down this device through the helper. Both are
+// gated by the "reboot" opt-in and need the device's name retyped. Shutdown is
+// refused on the device serving the dashboard (a direct browser request): it
+// cannot turn itself back on, and the fleet would lose its hub.
+func (s *Server) devPower(w http.ResponseWriter, r *http.Request, action string) {
 	ctx := r.Context()
+	verb := map[string]string{"reboot": "reboot", "shutdown": "shut down"}[action]
 	var req rebootReq
 	if err := decode(r, &req); err != nil {
 		writeError(w, 400, err.Error())
 		return
 	}
-	if req.Action != "reboot" {
+	if req.Action != action {
 		writeError(w, 400, "unsupported action")
 		return
 	}
+	if action == "shutdown" && principalOf(r).OriginHub == "" {
+		s.auditReq(r, "action.shutdown", s.Self.DisplayName, "refused", "this device serves the dashboard")
+		writeError(w, 409, "This device serves the dashboard and can't be shut down from it. Reboot it instead.")
+		return
+	}
 	if !s.Settings.Get(ctx).On("reboot") {
-		s.auditReq(r, "action.reboot", s.Self.DisplayName, "refused", "reboot is not enabled on this device")
-		writeError(w, 403, "Reboot is turned off for this device. Enable it in the device's settings first.")
+		s.auditReq(r, "action."+action, s.Self.DisplayName, "refused", action+" is not enabled on this device")
+		writeError(w, 403, "Power actions are turned off for this device. Enable them in the device's settings first.")
 		return
 	}
 	if req.DeviceID != s.Self.ID || req.Confirm != s.Self.DisplayName {
-		s.auditReq(r, "action.reboot", s.Self.DisplayName, "refused", "confirmation did not match")
+		s.auditReq(r, "action."+action, s.Self.DisplayName, "refused", "confirmation did not match")
 		writeError(w, 400, "Type the device's name exactly to confirm.")
 		return
 	}
 	if s.Helper == nil || !s.Helper.Available() {
-		s.auditReq(r, "action.reboot", s.Self.DisplayName, "failed", "helper unavailable")
-		writeError(w, 503, "The privileged helper is not running on this device, so it can't reboot it.")
+		s.auditReq(r, "action."+action, s.Self.DisplayName, "failed", "helper unavailable")
+		writeError(w, 503, "The privileged helper is not running on this device, so it can't "+verb+" it.")
 		return
+	}
+	op := helper.OpReboot
+	if action == "shutdown" {
+		op = helper.OpShutdown
 	}
 	id := identity.NewUUID()
 	var res map[string]any
-	if err := s.Helper.Call(ctx, helper.OpReboot, helper.RebootParams{RequestID: id}, &res); err != nil {
-		s.auditReq(r, "action.reboot", s.Self.DisplayName, "failed", err.Error())
-		writeError(w, 502, "The helper refused the reboot: "+err.Error())
+	if err := s.Helper.Call(ctx, op, helper.RebootParams{RequestID: id}, &res); err != nil {
+		s.auditReq(r, "action."+action, s.Self.DisplayName, "failed", err.Error())
+		writeError(w, 502, "The helper refused to "+verb+": "+err.Error())
 		return
 	}
 	dry, _ := res["dryRun"].(bool)
-	until := s.now().Add(MaintenanceWindow).Unix()
-	b, _ := json.Marshal(until)
-	_ = s.DB.KVSet(ctx, "maintenance.until", string(b))
-	_ = s.DB.KVSet(ctx, "reboot.pending", id)
-	_ = s.DB.KVSet(ctx, "reboot.boot_before", fmt.Sprint(s.currentBoot(ctx)))
 	detail := "request " + id
 	if dry {
-		detail += " (helper dry-run: no reboot performed)"
+		detail += " (helper dry-run: nothing performed)"
 	}
-	s.auditReq(r, "action.reboot", s.Self.DisplayName, "ok", detail)
-	msg := "The device is rebooting. It will report back when it returns."
+	out := map[string]any{"action": action, "status": "accepted", "dryRun": dry}
+	if action == "reboot" {
+		until := s.now().Add(MaintenanceWindow).Unix()
+		b, _ := json.Marshal(until)
+		_ = s.DB.KVSet(ctx, "maintenance.until", string(b))
+		_ = s.DB.KVSet(ctx, "reboot.pending", id)
+		_ = s.DB.KVSet(ctx, "reboot.boot_before", fmt.Sprint(s.currentBoot(ctx)))
+		out["maintenanceUntil"] = until
+		out["message"] = "The device is rebooting. It will report back when it returns."
+	} else {
+		out["message"] = "The device is shutting down. Wake it with Wake-on-LAN or its power button."
+	}
 	if dry {
-		msg = "The helper is in dry-run mode: the reboot was logged but not performed."
+		out["message"] = "The helper is in dry-run mode: the " + action + " was logged but not performed."
 	}
-	writeJSON(w, 200, map[string]any{"action": "reboot", "status": "accepted", "dryRun": dry, "message": msg, "maintenanceUntil": until})
+	s.auditReq(r, "action."+action, s.Self.DisplayName, "ok", detail)
+	writeJSON(w, 200, out)
 }
 
 func (s *Server) currentBoot(ctx context.Context) int64 {

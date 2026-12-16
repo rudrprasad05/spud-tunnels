@@ -2,6 +2,7 @@
 @import "@fontsource-variable/fraunces";
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/jetbrains-mono";
+@import "./loaders.css";
 
 /* Design tokens: the only place raw colour values are allowed (docs/ui-design.md §1.1). */
 @theme {
@@ -31,6 +32,18 @@
   --color-ring: #b5452a;
   --color-crust: #eadfcf;
   --color-crust-line: #c9b99a;
+
+  /* Loader art (components/kana/spud-loader.tsx). */
+  --color-chip: #eab54d;
+  --color-chip-edge: #c98a2b;
+  --color-spud: #c49461;
+  --color-spud-edge: #8a6136;
+  --color-sprout: #6b8e23;
+  --color-leaf: #7fa32e;
+  --color-face: #2a1d14;
+  --color-steel: #8b9298;
+  --color-steel-light: #cfd4d8;
+  --color-steel-dark: #5c6369;
 
   --radius-sm: 6px;
   --radius-md: 8px;

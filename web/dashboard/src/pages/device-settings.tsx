@@ -34,7 +34,7 @@ const schema = z.object({
 type Form = z.infer<typeof schema>;
 
 const LABEL: Record<string, string> = {
-  reboot: "Reboot from the UI",
+  reboot: "Reboot and shut down from the UI",
   restart: "Restart allowlisted units",
   end_process: "End processes",
   storage_map: "Storage map",

@@ -1,19 +1,22 @@
 import { useState } from "react";
 import { WakeButton } from "@/components/kana/wake-button";
 import { Link } from "react-router";
-import { MoreHorizontal, Power, RefreshCw } from "lucide-react";
+import { ChevronDown, MoreHorizontal, Power, PowerOff, RefreshCw, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { EmptyState, ErrorBanner, LoadingRows, Page, PageHeader } from "@/components/kana/page";
-import { StatusBadge } from "@/components/kana/status";
-import { RebootDialog } from "@/components/kana/reboot-dialog";
+import { DeviceStatusBadge } from "@/components/kana/device-status-badge";
+import { PowerDialog } from "@/components/kana/power-dialog";
 import { useCurrentDevice } from "@/hooks/use-device";
 import { formatUptime, osArch, versionLabel } from "@/lib/format";
+import type { PowerAction } from "@/lib/api";
 import { useQueryClient } from "@tanstack/react-query";
 
 /** The one layout every device page uses: PageHeader with DEVICE · OS/ARCH eyebrow, then a body. */
@@ -26,8 +29,8 @@ export function DevicePage({
   actions?: React.ReactNode;
   wide?: boolean;
 }) {
-  const { id, device, detail, list, status } = useCurrentDevice();
-  const [reboot, setReboot] = useState(false);
+  const { id, device, detail, list } = useCurrentDevice();
+  const [power, setPower] = useState<PowerAction | null>(null);
   const qc = useQueryClient();
 
   if (!device) {
@@ -83,7 +86,7 @@ export function DevicePage({
         title={device.name}
         description={
           <span className="flex flex-wrap items-center gap-2">
-            {status ? <StatusBadge status={status} /> : null}
+            <DeviceStatusBadge device={device} />
             <span>{desc || "No data reported yet"}</span>
           </span>
         }
@@ -93,9 +96,42 @@ export function DevicePage({
             {device.wol && device.reachability !== "online" && !device.isHub ? (
               <WakeButton target={device.id} name={device.name} variant="default" />
             ) : null}
-            <Button variant="outline" onClick={() => setReboot(true)}>
-              <Power /> Reboot
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline">
+                  <Power /> Power <ChevronDown className="text-muted-foreground" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent className="w-64">
+                <DropdownMenuLabel>Device power</DropdownMenuLabel>
+                <DropdownMenuItem onSelect={() => setPower("reboot")}>
+                  <RotateCw /> Reboot
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  data-variant="destructive"
+                  disabled={device.isHub}
+                  onSelect={() => setPower("shutdown")}
+                >
+                  <PowerOff /> Shut down
+                </DropdownMenuItem>
+                {device.isHub ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    <p className="px-2.5 py-1.5 text-xs text-muted-foreground">
+                      This device serves the dashboard, so it can only be rebooted.
+                    </p>
+                  </>
+                ) : null}
+                {!device.optins.reboot ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    <p className="px-2.5 py-1.5 text-xs text-muted-foreground">
+                      Power actions are off. Turn them on in Settings.
+                    </p>
+                  </>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" size="icon" aria-label="More actions">
@@ -112,7 +148,7 @@ export function DevicePage({
         }
       />
       {children}
-      <RebootDialog device={device} open={reboot} onOpenChange={setReboot} />
+      <PowerDialog device={device} action={power} onOpenChange={(o) => !o && setPower(null)} />
     </Page>
   );
 }

@@ -25,14 +25,13 @@ import {
 import { DataTable, type TableFilter } from "@/components/kana/data-table";
 import { DEVICE_ICONS, DeviceAvatar, iconFromFile } from "@/components/kana/device-avatar";
 import { ErrorBanner, LoadingRows, Page, PageHeader, Panel, StatCard } from "@/components/kana/page";
-import { StatusBadge } from "@/components/kana/status";
+import { DeviceStatusBadge } from "@/components/kana/device-status-badge";
 import { RelTime } from "@/components/kana/time";
 import * as api from "@/lib/api";
 import type { ManagedDevice } from "@/lib/api";
 import { formatPercent, fromUnix, osArch, versionLabel } from "@/lib/format";
 import { devicePath, setLastDevice } from "@/lib/nav";
 import { useDevices } from "@/lib/queries";
-import { deviceStatus } from "@/lib/status";
 import { cn } from "@/lib/utils";
 
 type Exception = { device: ManagedDevice; reason: string; tone: "warning" | "destructive" };
@@ -342,7 +341,7 @@ export function FleetOverviewPage() {
         id: "status",
         accessorFn: (d) => d.reachability,
         header: "Status",
-        cell: ({ row }) => <StatusBadge status={deviceStatus(row.original)} />,
+        cell: ({ row }) => <DeviceStatusBadge device={row.original} />,
       },
       {
         id: "os",
@@ -565,7 +564,7 @@ export function FleetOverviewPage() {
                       {osArch(d.os, d.architecture)}
                     </div>
                   </div>
-                  <StatusBadge status={deviceStatus(d)} />
+                  <DeviceStatusBadge device={d} />
                 </div>
                 <div className="figures flex gap-4 text-xs text-muted-foreground">
                   <span>CPU {d.cpuUsagePercent == null ? "—" : `${d.cpuUsagePercent.toFixed(0)}%`}</span>

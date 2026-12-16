@@ -47,6 +47,7 @@ type PeerState struct {
 	LastSeen    int64
 	LastAttempt int64
 	LastError   string
+	WatchSince  int64 // when this device last began probing the peer after a gap of its own
 	Path        string
 	Heartbeat   Heartbeat
 }
@@ -65,7 +66,7 @@ const (
 func (f *Fleet) State(ctx context.Context, id string) PeerState {
 	st := PeerState{DeviceID: id, Path: "unknown"}
 	var hb string
-	err := f.DB.QueryRowContext(ctx, `SELECT last_seen,last_attempt,last_error,path,heartbeat FROM peer_state WHERE device_id=?`, id).Scan(&st.LastSeen, &st.LastAttempt, &st.LastError, &st.Path, &hb)
+	err := f.DB.QueryRowContext(ctx, `SELECT last_seen,last_attempt,last_error,watch_since,path,heartbeat FROM peer_state WHERE device_id=?`, id).Scan(&st.LastSeen, &st.LastAttempt, &st.LastError, &st.WatchSince, &st.Path, &hb)
 	if err == nil {
 		_ = json.Unmarshal([]byte(hb), &st.Heartbeat)
 	}
@@ -214,11 +215,19 @@ func (h *Heartbeater) Probe(ctx context.Context, p PeerRecord) error {
 }
 
 func (f *Fleet) recordFailure(ctx context.Context, id string, now int64, err error) {
-	_, _ = f.DB.ExecContext(ctx, `INSERT INTO peer_state(device_id,last_attempt,last_error) VALUES(?,?,?)
-		ON CONFLICT(device_id) DO UPDATE SET last_attempt=excluded.last_attempt,last_error=excluded.last_error`, id, now, err.Error())
+	prev := f.State(ctx, id)
+	// A gap in our own attempts means this device was asleep or stopped: it
+	// was not watching the peer then, so any outage starts no earlier than now.
+	watchSince := `peer_state.watch_since`
+	if prev.LastAttempt == 0 || time.Duration(now-prev.LastAttempt)*time.Second > SuspectAfter {
+		watchSince = `excluded.watch_since`
+	}
+	_, _ = f.DB.ExecContext(ctx, `INSERT INTO peer_state(device_id,last_attempt,last_error,watch_since) VALUES(?,?,?,?)
+		ON CONFLICT(device_id) DO UPDATE SET last_attempt=excluded.last_attempt,last_error=excluded.last_error,watch_since=`+watchSince, id, now, err.Error(), now)
 	st := f.State(ctx, id)
-	if st.LastSeen > 0 && time.Duration(now-st.LastSeen)*time.Second > SuspectAfter {
-		_, _ = f.DB.ExecContext(ctx, `INSERT OR IGNORE INTO peer_outages(device_id,from_ts,to_ts) SELECT ?,?,0 WHERE NOT EXISTS (SELECT 1 FROM peer_outages WHERE device_id=? AND to_ts=0)`, id, st.LastSeen, id)
+	from := max(st.LastSeen, st.WatchSince)
+	if st.LastSeen > 0 && time.Duration(now-from)*time.Second > SuspectAfter {
+		_, _ = f.DB.ExecContext(ctx, `INSERT OR IGNORE INTO peer_outages(device_id,from_ts,to_ts) SELECT ?,?,0 WHERE NOT EXISTS (SELECT 1 FROM peer_outages WHERE device_id=? AND to_ts=0)`, id, from, id)
 	}
 }
 

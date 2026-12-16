@@ -12,33 +12,57 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
-import { rebootDevice, type ManagedDevice } from "@/lib/api";
+import { powerDevice, type ManagedDevice, type PowerAction } from "@/lib/api";
 
-export function RebootDialog({
+const COPY: Record<PowerAction, { verb: string; title: string; pending: string; effect: string }> = {
+  reboot: {
+    verb: "Reboot",
+    title: "Reboot",
+    pending: "Reboot requested",
+    effect: "The device goes offline until it starts again.",
+  },
+  shutdown: {
+    verb: "Shut down",
+    title: "Shut down",
+    pending: "Shutdown requested",
+    effect:
+      "The device powers off and stays off. Spudshell can only bring it back with Wake-on-LAN, if it is armed; otherwise someone has to press its power button.",
+  },
+};
+
+/** Confirms a reboot or shutdown by having the owner retype the device's name. */
+export function PowerDialog({
   device,
-  open,
+  action,
   onOpenChange,
 }: {
   device: ManagedDevice;
-  open: boolean;
+  /** The action to confirm; null keeps the dialog closed. */
+  action: PowerAction | null;
   onOpenChange: (o: boolean) => void;
 }) {
   const [typed, setTyped] = useState("");
+  // Keep the last action while the dialog animates closed.
+  const [last, setLast] = useState<PowerAction>("reboot");
+  if (action && action !== last) setLast(action);
+  const a = action ?? last;
+  const copy = COPY[a];
   const qc = useQueryClient();
   const m = useMutation({
-    mutationFn: () => rebootDevice(device.id, typed),
+    mutationFn: () => powerDevice(device.id, a, typed),
     onSuccess: (r) => {
-      toast.success(r.message || `Reboot requested for ${device.name}`);
+      toast.success(r.message || `${copy.pending} for ${device.name}`);
       void qc.invalidateQueries({ queryKey: ["devices"] });
       void qc.invalidateQueries({ queryKey: ["device", device.id] });
+      setTyped("");
       onOpenChange(false);
     },
-    onError: (e: Error) => toast.error(`Reboot failed: ${e.message}`),
+    onError: (e: Error) => toast.error(`${copy.verb} failed: ${e.message}`),
   });
   const matches = typed === device.name;
   return (
     <AlertDialog
-      open={open}
+      open={action !== null}
       onOpenChange={(o) => {
         if (!o) setTyped("");
         onOpenChange(o);
@@ -46,14 +70,16 @@ export function RebootDialog({
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Reboot {device.name}?</AlertDialogTitle>
+          <AlertDialogTitle>
+            {copy.title} {device.name}?
+          </AlertDialogTitle>
           <AlertDialogDescription>
             {device.optins.reboot ? null : (
               <span className="mb-2 block font-bold text-warning">
-                Reboot is turned off for this device. Enable it in the device's Settings first.
+                Power actions are turned off for this device. Enable them in the device's Settings first.
               </span>
             )}
-            The device goes offline until it starts again. <span className="figures">{device.name}</span> · ID{" "}
+            {copy.effect} <span className="figures">{device.name}</span> · ID{" "}
             <span className="figures break-all">{device.id}</span>
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -64,11 +90,11 @@ export function RebootDialog({
             if (matches && !m.isPending) m.mutate();
           }}
         >
-          <Label htmlFor="reboot-confirm">
+          <Label htmlFor="power-confirm">
             Type <span className="figures">{device.name}</span> to confirm
           </Label>
           <Input
-            id="reboot-confirm"
+            id="power-confirm"
             autoComplete="off"
             autoFocus
             value={typed}
@@ -81,7 +107,7 @@ export function RebootDialog({
               variant="destructive"
               disabled={!matches || m.isPending || !device.optins.reboot}
             >
-              {m.isPending ? "Sending…" : "Reboot"}
+              {m.isPending ? "Sending…" : copy.verb}
             </Button>
           </AlertDialogFooter>
         </form>

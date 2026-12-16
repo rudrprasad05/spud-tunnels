@@ -29,6 +29,8 @@ type Props = {
   gapMs?: number;
   label: string;
   className?: string;
+  /** Write each series' name at the right edge, level with its last value. */
+  endLabels?: boolean;
 };
 
 const M = { top: 8, right: 8, bottom: 22, left: 40 };
@@ -44,6 +46,7 @@ export function LineChart({
   gapMs,
   label,
   className,
+  endLabels = false,
 }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(600);
@@ -80,7 +83,10 @@ export function LineChart({
     return { t0, t1: t1 === t0 ? t0 + 1 : t1, lo, hi, gap: gapMs ?? step * 2.5 };
   }, [times, sers, domain, gapMs]);
 
-  const iw = width - M.left - M.right;
+  const right = endLabels
+    ? Math.max(M.right, 14 + 6.5 * Math.max(0, ...sers.map((s) => s.label.length)))
+    : M.right;
+  const iw = width - M.left - right;
   const ih = height - M.top - M.bottom;
   const x = (t: number) => M.left + ((t - geo.t0) / (geo.t1 - geo.t0)) * iw;
   const y = (v: number) => M.top + ih - ((v - geo.lo) / (geo.hi - geo.lo)) * ih;
@@ -156,7 +162,7 @@ export function LineChart({
           <g key={v}>
             <line
               x1={M.left}
-              x2={width - M.right}
+              x2={width - right}
               y1={y(v)}
               y2={y(v)}
               stroke="var(--color-border)"
@@ -191,7 +197,7 @@ export function LineChart({
           <g key={th.label}>
             <line
               x1={M.left}
-              x2={width - M.right}
+              x2={width - right}
               y1={y(th.value)}
               y2={y(th.value)}
               stroke={th.tone === "warning" ? COLORS.warning : "var(--color-destructive)"}
@@ -199,7 +205,7 @@ export function LineChart({
               strokeDasharray="4 3"
             />
             <text
-              x={width - M.right - 2}
+              x={width - right - 2}
               y={y(th.value) - 3}
               textAnchor="end"
               fontSize={10}
@@ -234,6 +240,34 @@ export function LineChart({
             );
           });
         })}
+        {endLabels
+          ? (() => {
+              const ends = sers
+                .map((s, i) => {
+                  let k = s.values.length - 1;
+                  while (k >= 0 && (s.values[k] == null || !Number.isFinite(s.values[k]!))) k--;
+                  return k < 0 ? null : { s, i, y: y(s.values[k]!) };
+                })
+                .filter((e): e is { s: ChartSeries; i: number; y: number } => e != null)
+                .sort((a, b) => a.y - b.y);
+              // Push labels apart so they never overlap; keep them inside the plot.
+              for (let k = 1; k < ends.length; k++) ends[k].y = Math.max(ends[k].y, ends[k - 1].y + 12);
+              const over = ends.length ? ends[ends.length - 1].y - (M.top + ih) : 0;
+              if (over > 0) ends.forEach((e) => (e.y -= over));
+              return ends.map(({ s, i, y: ly }) => (
+                <text
+                  key={`end-${s.label}`}
+                  x={M.left + iw + 6}
+                  y={ly + 3.5}
+                  fontSize={11}
+                  fontWeight={600}
+                  fill={COLORS[s.color ?? ORDER[i]]}
+                >
+                  {s.label}
+                </text>
+              ));
+            })()
+          : null}
         {hx != null ? (
           <g pointerEvents="none">
             <line

@@ -1,0 +1,109 @@
+/* Crisp loaders (components/kana/spud-loader.tsx). Colours come from the tokens in index.css. */
+
+.spud-loader .sl-c { fill: var(--color-chip); stroke: var(--color-chip-edge); stroke-width: 2; stroke-linejoin: round; }
+.spud-loader .sl-r { fill: none; stroke: var(--color-chip-edge); stroke-width: 1.6; stroke-linecap: round; opacity: 0.55; }
+.spud-loader .sl-p { fill: var(--color-spud); stroke: var(--color-spud-edge); stroke-width: 2; }
+.spud-loader .sl-pe { fill: var(--color-spud-edge); }
+.spud-loader .sl-t { fill: var(--color-primary); }
+.spud-loader .sl-td { fill: var(--color-accent-foreground); }
+.spud-loader .sl-k { fill: var(--color-face); }
+.spud-loader .sl-sh { fill: color-mix(in srgb, var(--color-foreground) 14%, transparent); }
+.spud-loader .sl-shine { stroke: color-mix(in srgb, var(--color-card) 25%, transparent); stroke-width: 3; stroke-linecap: round; }
+.spud-loader .sl-lbl { fill: var(--color-background); }
+.spud-loader .sl-bt { font: 700 11px var(--font-display); fill: var(--color-accent-foreground); text-anchor: middle; }
+.spud-loader .sl-ew { fill: var(--color-card); stroke: var(--color-face); stroke-width: 1.5; }
+.spud-loader .sl-blush { fill: var(--color-primary); opacity: 0.35; }
+.spud-loader .sl-mouth { fill: none; stroke: var(--color-face); stroke-width: 2; stroke-linecap: round; }
+.spud-loader .sl-stem { fill: none; stroke: var(--color-sprout); stroke-width: 2.5; stroke-linecap: round; }
+.spud-loader .sl-leaf { fill: var(--color-leaf); }
+.spud-loader .sl-ring { fill: none; stroke: var(--color-crust-line); stroke-width: 1.5; stroke-dasharray: 3 5; }
+.spud-loader .sl-shk { fill: var(--color-card); stroke: var(--color-steel); stroke-width: 1.5; }
+.spud-loader .sl-cap { fill: var(--color-steel-light); stroke: var(--color-steel); stroke-width: 1.5; }
+.spud-loader .sl-hole { fill: var(--color-steel-dark); }
+.spud-loader .sl-grain { fill: var(--color-card); stroke: var(--color-crust-line); stroke-width: 0.5; }
+.spud-loader .sl-spark { fill: var(--color-background); stroke: var(--color-chip-edge); stroke-width: 0.8; }
+.spud-loader .sl-fc { transform-box: fill-box; transform-origin: center; }
+.spud-loader .sl-o0 { transform-origin: 0 0; }
+
+/* Bag shake */
+.sl-a-bag { transform-box: fill-box; transform-origin: 50% 100%; animation: sl-wig 1.2s ease-in-out infinite; }
+@keyframes sl-wig {
+  0%, 100% { transform: rotate(0); }
+  20% { transform: rotate(-7deg); }
+  40% { transform: rotate(6deg); }
+  60% { transform: rotate(-4deg); }
+  80% { transform: rotate(2deg); }
+}
+.sl-a-pop { opacity: 0; animation: sl-pop 1.35s ease-out infinite; }
+@keyframes sl-pop {
+  0% { transform: translate(60px, 46px) rotate(0) scale(0.6); opacity: 0; }
+  15% { opacity: 1; }
+  50% { transform: translate(calc(60px + var(--x)), 2px) rotate(200deg) scale(1); }
+  85% { opacity: 1; }
+  100% { transform: translate(calc(60px + var(--x) * 1.5), 44px) rotate(360deg) scale(0.9); opacity: 0; }
+}
+
+/* Spud wakes up */
+.sl-a-blink { animation: sl-blink 3.4s infinite; }
+@keyframes sl-blink {
+  0%, 44%, 50%, 88%, 94%, 100% { transform: scaleY(1); }
+  47%, 91% { transform: scaleY(0.08); }
+}
+.sl-a-look { animation: sl-look 3.4s ease-in-out infinite; }
+@keyframes sl-look {
+  0%, 18%, 82%, 100% { transform: translate(0, 0); }
+  28%, 44% { transform: translate(-3px, 0); }
+  56%, 72% { transform: translate(3px, -1px); }
+}
+.sl-a-spr { transform-origin: 60px 27px; animation: sl-spr 1.7s ease-in-out infinite; }
+@keyframes sl-spr {
+  0%, 100% { transform: rotate(-12deg); }
+  50% { transform: rotate(12deg); }
+}
+.sl-a-br { transform-origin: 60px 104px; animation: sl-br 1.7s ease-in-out infinite; }
+@keyframes sl-br {
+  0%, 100% { transform: scale(1, 1); }
+  50% { transform: scale(1.03, 0.97); }
+}
+
+/* Spudnik */
+.sl-ox { animation: sl-ox 1.2s ease-in-out infinite alternate; }
+@keyframes sl-ox { from { transform: translateX(-50px); } to { transform: translateX(50px); } }
+.sl-oy { animation: sl-oy 1.2s ease-in-out infinite alternate; }
+@keyframes sl-oy { from { transform: translateY(-15px); } to { transform: translateY(15px); } }
+.sl-of { animation: sl-oy 1.2s ease-in-out infinite alternate, sl-of 1.2s steps(1, end) infinite alternate; }
+@keyframes sl-of { 0% { opacity: 0; } 50%, 100% { opacity: 1; } }
+.sl-a-tw { animation: sl-rot 1.6s linear infinite; }
+@keyframes sl-rot { to { transform: rotate(360deg); } }
+
+/* Salt shaker */
+.sl-a-shk { animation: sl-shk 0.45s ease-in-out infinite; }
+@keyframes sl-shk {
+  0%, 100% { transform: rotate(-6deg) translateY(0); }
+  50% { transform: rotate(8deg) translateY(-4px); }
+}
+.sl-a-gr { opacity: 0; animation: sl-gr 0.8s linear infinite; }
+@keyframes sl-gr {
+  0% { transform: translate(0, 0); opacity: 0; }
+  10%, 85% { opacity: 1; }
+  100% { transform: translate(var(--dx), 30px); opacity: 0; }
+}
+.sl-a-spk { animation: sl-spk 1.4s ease-in-out infinite; }
+@keyframes sl-spk {
+  0%, 100% { transform: scale(0) rotate(0); }
+  50% { transform: scale(1.2) rotate(45deg); }
+}
+
+/* "Loading..." dots after the splash message */
+.sl-msg::after { content: ""; display: inline-block; width: 1.2em; animation: sl-dots 1.2s steps(4) infinite; }
+@keyframes sl-dots {
+  0% { content: ""; }
+  25% { content: "."; }
+  50% { content: ".."; }
+  75% { content: "..."; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spud-loader *,
+  .sl-msg::after { animation-play-state: paused !important; }
+}

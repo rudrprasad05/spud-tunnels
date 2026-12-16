@@ -35,9 +35,10 @@ type Server struct {
 	DeleteAllowlistFile string
 	// Exec runs a fixed command and returns stdout. Tests replace it.
 	Exec func(ctx context.Context, name string, args ...string) ([]byte, error)
-	// Reboot / Restart perform the action; tests replace them.
-	Reboot  func(ctx context.Context) error
-	Restart func(ctx context.Context, unit string) error
+	// Reboot / Shutdown / Restart perform the action; tests replace them.
+	Reboot   func(ctx context.Context) error
+	Shutdown func(ctx context.Context) error
+	Restart  func(ctx context.Context, unit string) error
 	// PeerUID extracts the connecting uid; tests replace it.
 	PeerUID func(c net.Conn) (uint32, error)
 	// Updates performs self-update; nil means a default Updater.
@@ -84,6 +85,14 @@ func (s *Server) defaults() {
 				return exec.CommandContext(ctx, "/sbin/shutdown", "-r", "now").Run()
 			}
 			return exec.CommandContext(ctx, "systemctl", "reboot").Run()
+		}
+	}
+	if s.Shutdown == nil {
+		s.Shutdown = func(ctx context.Context) error {
+			if platform.Darwin {
+				return exec.CommandContext(ctx, "/sbin/shutdown", "-h", "now").Run()
+			}
+			return exec.CommandContext(ctx, "systemctl", "poweroff").Run()
 		}
 	}
 	if s.Restart == nil {
@@ -225,6 +234,18 @@ func (s *Server) Dispatch(ctx context.Context, req Request) (any, error) {
 		}
 		s.Log.Warn("rebooting", "request", p.RequestID)
 		go func() { time.Sleep(2 * time.Second); _ = s.Reboot(context.Background()) }()
+		return map[string]any{"scheduled": true}, nil
+	case OpShutdown:
+		var p RebootParams
+		if err := decodeStrict(req.Params, &p); err != nil || p.RequestID == "" {
+			return nil, fmt.Errorf("%w: requestId is required", ErrRefused)
+		}
+		if s.DryRun {
+			s.Log.Warn("DRY RUN: would shut down", "request", p.RequestID)
+			return map[string]any{"dryRun": true, "action": "shutdown"}, nil
+		}
+		s.Log.Warn("shutting down", "request", p.RequestID)
+		go func() { time.Sleep(2 * time.Second); _ = s.Shutdown(context.Background()) }()
 		return map[string]any{"scheduled": true}, nil
 	case OpRestartUnit:
 		var p RestartParams

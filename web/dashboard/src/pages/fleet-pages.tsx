@@ -384,6 +384,36 @@ const COMPARE_METRICS = [
 ];
 const RANGES: MetricRange[] = ["1h", "6h", "24h", "7d"];
 
+/**
+ * Put one device's samples on the shared time axis. Devices sample at different
+ * moments, so between two of its own samples a device's value is drawn as a
+ * straight line. A silence longer than 2.5x its usual interval (device off or
+ * unreachable) stays a gap, and nothing is invented before its first or after
+ * its last sample.
+ */
+function alignSeries(points: readonly (readonly number[])[], times: number[]): (number | null)[] {
+  const pts = points
+    .map((p) => [p[0], p[1]] as const)
+    .filter((p) => Number.isFinite(p[1]))
+    .sort((a, b) => a[0] - b[0]);
+  if (!pts.length) return times.map(() => null);
+  const steps = pts
+    .slice(1)
+    .map((p, i) => p[0] - pts[i][0])
+    .sort((a, b) => a - b);
+  const maxGap = (steps[Math.floor(steps.length / 2)] || 60) * 2.5;
+  let j = 0;
+  return times.map((t) => {
+    while (j < pts.length - 1 && pts[j + 1][0] <= t) j++;
+    const [ta, va] = pts[j];
+    if (t === ta) return va;
+    if (t < ta || j === pts.length - 1) return null;
+    const [tb, vb] = pts[j + 1];
+    if (tb - ta > maxGap) return null;
+    return va + ((vb - va) * (t - ta)) / (tb - ta);
+  });
+}
+
 export function FleetComparePage() {
   const devices = useDevices();
   const [sel, setSel] = useState<string[]>([]);
@@ -456,12 +486,10 @@ export function FleetComparePage() {
                 times={times.map((t) => t * 1000)}
                 unit={m.unit}
                 height={240}
+                endLabels
                 series={q.data.series
                   .filter((s) => s.state === "ok")
-                  .map((s) => {
-                    const by = new Map(s.points.map((p) => [p[0], p[1]]));
-                    return { label: s.name, values: times.map((t) => by.get(t) ?? null) };
-                  })}
+                  .map((s) => ({ label: s.name, values: alignSeries(s.points, times) }))}
               />
             ) : (
               <EmptyState title="No samples in this range" />

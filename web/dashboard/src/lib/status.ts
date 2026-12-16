@@ -3,29 +3,73 @@ import type { ManagedDevice } from "@/lib/api";
 import { shortAge } from "@/lib/format";
 
 export type Tone = "success" | "warning" | "destructive" | "accent" | "muted" | "outline";
-export type StatusInfo = { tone: Tone; label: string; pulse?: boolean; outlineDot?: boolean };
+/** `reason` says in plain words which rule produced the status (shown on the badge popover). */
+export type StatusInfo = {
+  tone: Tone;
+  label: string;
+  pulse?: boolean;
+  outlineDot?: boolean;
+  reason?: string;
+};
 
-export function deviceStatus(
-  d: Pick<ManagedDevice, "reachability" | "lastSeenAt" | "counts" | "maintenanceUntil">,
-  now = Date.now(),
-): StatusInfo {
+type StatusInput = Pick<
+  ManagedDevice,
+  "reachability" | "lastSeenAt" | "counts" | "maintenanceUntil" | "lastError"
+>;
+
+export function deviceStatus(d: StatusInput, now = Date.now()): StatusInfo {
   const seen = d.lastSeenAt ? d.lastSeenAt * 1000 : null;
-  if (d.maintenanceUntil && d.maintenanceUntil * 1000 > now) return maintenanceStatus("Rebooting");
+  const ago = seen ? `${shortAge(seen, now)} ago` : null;
+  const err = d.lastError ? ` Last error: ${d.lastError}` : "";
+  if (d.maintenanceUntil && d.maintenanceUntil * 1000 > now)
+    return {
+      ...maintenanceStatus("Rebooting"),
+      reason: `A reboot was requested. The device is in a maintenance window until ${new Date(d.maintenanceUntil * 1000).toLocaleTimeString()}.`,
+    };
   switch (d.reachability) {
     case "offline":
-      return { tone: "destructive", label: seen ? `Offline · ${shortAge(seen, now)}` : "Offline" };
+      return {
+        tone: "destructive",
+        label: seen ? `Offline · ${shortAge(seen, now)}` : "Offline",
+        reason:
+          (seen
+            ? `No heartbeat for more than 10 minutes (last one ${ago}), and no other device has seen it.`
+            : "This hub has never received a heartbeat from it, and no other device has seen it.") + err,
+      };
     case "stale":
-      return { tone: "warning", label: `Stale · ${shortAge(seen, now)}` };
+      return {
+        tone: "warning",
+        label: seen ? `Stale · ${shortAge(seen, now)}` : "Stale",
+        reason:
+          (seen
+            ? `Missed 3 or more heartbeats (sent every 30 s; last one ${ago}). It becomes Offline after 10 minutes.`
+            : "This hub has not probed it yet.") + err,
+      };
     case "unreachable":
-      return { tone: "warning", label: "Unreachable from here" };
-    default:
-      return d.counts.incidentsCritical > 0
-        ? { tone: "destructive", label: "Critical alert" }
-        : d.counts.incidentsFiring > 0
-          ? { tone: "warning", label: "Degraded" }
-          : { tone: "success", label: "Online" };
+      return {
+        tone: "warning",
+        label: "Unreachable from here",
+        reason: `Other devices in the fleet still hear from it, but this hub cannot connect to it directly.${err}`,
+      };
+    default: {
+      const { incidentsCritical: crit, incidentsFiring: firing } = d.counts;
+      if (crit > 0)
+        return {
+          tone: "destructive",
+          label: "Critical alert",
+          reason: `${plural(crit, "critical alert")} firing${firing > crit ? ` (${firing} alerts in total)` : ""}.`,
+        };
+      if (firing > 0)
+        return { tone: "warning", label: "Degraded", reason: `${plural(firing, "alert")} firing.` };
+      return {
+        tone: "success",
+        label: "Online",
+        reason: "Heartbeats arrive on time and no alerts are firing.",
+      };
+    }
   }
 }
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export const maintenanceStatus = (label: string): StatusInfo => ({ tone: "accent", label, pulse: true });
 export const unsupportedStatus = (label: string): StatusInfo => ({ tone: "outline", label });
 export const pathStatus = (path: string): StatusInfo =>

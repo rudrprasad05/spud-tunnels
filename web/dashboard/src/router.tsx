@@ -23,10 +23,19 @@ import {
   DeviceNotesPage,
 } from "@/pages/device-extra";
 import { NotFoundPage } from "@/pages/not-found";
+import { SpudSplash } from "@/components/kana/spud-loader";
+
+/**
+ * The boot splash (SpudSplash) shows while the first route loader runs. Hold that
+ * first load for at least SPLASH_MIN_MS so the splash never just flashes. The timer
+ * starts when this module loads, so later navigations await an already-settled promise.
+ */
+const SPLASH_MIN_MS = 1500;
+const splashMin = new Promise<void>((resolve) => setTimeout(resolve, SPLASH_MIN_MS));
 
 /** Gate in one place: every app route needs an authenticated session. */
 async function guard({ request }: { request: Request }) {
-  const st = getAuth().loaded ? getAuth() : await loadSession();
+  const [st] = await Promise.all([getAuth().loaded ? getAuth() : loadSession(), splashMin]);
   if (!isAuthenticated(st)) {
     const u = new URL(request.url);
     throw redirect(`/login?next=${encodeURIComponent(u.pathname + u.search)}`);
@@ -34,7 +43,7 @@ async function guard({ request }: { request: Request }) {
   return null;
 }
 async function loginLoader() {
-  const st = await loadSession();
+  const [st] = await Promise.all([loadSession(), splashMin]);
   if (isAuthenticated(st)) throw redirect("/");
   return null;
 }
@@ -46,17 +55,12 @@ const LegacyDevice = () => {
   return <Navigate to={`/d/${deviceId}/dashboard${search}`} replace />;
 };
 
-const Fallback = () => (
-  <p role="status" className="p-8 text-[13px] text-muted-foreground">
-    Loading…
-  </p>
-);
 
 export const router = createBrowserRouter([
-  { path: "/login", loader: loginLoader, hydrateFallbackElement: <Fallback />, element: <LoginPage /> },
+  { path: "/login", loader: loginLoader, hydrateFallbackElement: <SpudSplash />, element: <LoginPage /> },
   {
     loader: guard,
-    hydrateFallbackElement: <Fallback />,
+    hydrateFallbackElement: <SpudSplash />,
     element: <AppShell />,
     children: [
       { index: true, element: <FleetOverviewPage /> },

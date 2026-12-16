@@ -96,6 +96,7 @@ func (s *Server) registerDeviceRoutes(m *http.ServeMux) {
 	m.HandleFunc("PUT /wol", s.devWoLPut)
 	m.HandleFunc("POST /wol/send", s.devWoLSend)
 	m.HandleFunc("POST /actions/reboot", s.devReboot)
+	m.HandleFunc("POST /actions/shutdown", s.devShutdown)
 	m.HandleFunc("POST /actions/restart-unit", s.devRestartUnit)
 	m.HandleFunc("POST /actions/end-process", s.devEndProcess)
 	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { writeError(w, 404, "no such device route") })
