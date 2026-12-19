@@ -7,6 +7,8 @@ Type=simple
 ExecStart=/usr/local/bin/spudshell-helper -socket /run/spudshell/helper.sock -user spudshell
 Restart=always
 RestartSec=2s
+# A leak restarts the helper alone instead of starving the whole host.
+MemoryMax=256M
 RuntimeDirectory=spudshell
 RuntimeDirectoryMode=0755
 Environment=SPUDSHELL_ALLOWLIST_FILE=/etc/spudshell/restart-allowlist

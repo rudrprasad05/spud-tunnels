@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.4.6 (2026-12-19)
+
+### Fixed
+- The root helper leaked memory on every Docker query: `dockerGET` built a new `http.Transport` per request, and each kept its idle socket to dockerd and two goroutines alive forever. With the Docker collector polling every 30 s (ping, list, inspect and stats per container), a host with 14 containers grew the helper to 1.3 GB in 18 hours until the kernel OOM killer stopped it, stalling every service on the host. The helper now keeps one Docker client with a 30 s idle timeout. A regression test checks that 500 queries do not grow the goroutine count.
+
+### Changed
+- `spudshell-helper.service` sets `MemoryMax=256M`, so a future leak restarts the helper alone instead of starving the host. Self-update installs the new unit file.
+
 ## v0.4.4 (2026-12-16)
 
 ### Added

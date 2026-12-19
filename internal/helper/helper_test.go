@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -137,6 +138,31 @@ func TestDockerIsGETOnlyAndProjected(t *testing.T) {
 	b, _ := json.Marshal(res)
 	if strings.Contains(string(b), "hunter2") || strings.Contains(string(b), "Env") {
 		t.Fatalf("environment leaked through inspect projection: %s", b)
+	}
+}
+
+// Every Docker query used to build its own http.Transport, which kept an idle
+// socket and two goroutines alive forever. Hundreds of queries must not grow
+// the goroutine count.
+func TestDockerQueriesDoNotLeakConnections(t *testing.T) {
+	sock, _, _ := fakeDocker(t)
+	s, _ := testServer(t, "")
+	s.DockerSocket = sock
+	ctx := context.Background()
+	p, _ := json.Marshal(DockerParams{Query: "ping"})
+	if _, err := s.Dispatch(ctx, Request{Op: OpDockerQuery, Params: p}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	before := runtime.NumGoroutine()
+	for i := 0; i < 500; i++ {
+		if _, err := s.Dispatch(ctx, Request{Op: OpDockerQuery, Params: p}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(50 * time.Millisecond)
+	if after := runtime.NumGoroutine(); after > before+10 {
+		t.Fatalf("goroutines grew from %d to %d after 500 docker queries: connections are leaking", before, after)
 	}
 }
 

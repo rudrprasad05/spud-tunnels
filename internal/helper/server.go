@@ -47,6 +47,9 @@ type Server struct {
 	mu      sync.Mutex
 	trashMu sync.Mutex // one trash change at a time
 	storage storageState
+
+	dockerOnce sync.Once
+	dockerHTTP *http.Client
 }
 
 func (s *Server) updater() *Updater {
@@ -452,12 +455,28 @@ func dockerPath(p DockerParams) (string, error) {
 	return "", fmt.Errorf("%w: unknown docker query", ErrRefused)
 }
 
+// dockerClient returns the one Docker client the helper keeps for its whole
+// life. A new http.Transport per request leaked: each kept its idle socket to
+// dockerd and two goroutines forever (IdleConnTimeout is zero on a bare
+// Transport), about 20 KB per query, which grew to 1.3 GB in 18 hours.
+func (s *Server) dockerClient() *http.Client {
+	s.dockerOnce.Do(func() {
+		socket := s.DockerSocket
+		s.dockerHTTP = &http.Client{Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "unix", socket)
+			},
+			MaxIdleConns:        2,
+			MaxIdleConnsPerHost: 2,
+			IdleConnTimeout:     30 * time.Second,
+		}, Timeout: 20 * time.Second}
+	})
+	return s.dockerHTTP
+}
+
 func (s *Server) dockerGET(ctx context.Context, path string) ([]byte, error) {
-	cl := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "unix", s.DockerSocket)
-	}}, Timeout: 20 * time.Second}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://docker"+path, nil)
-	resp, err := cl.Do(req)
+	resp, err := s.dockerClient().Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("docker is not reachable")
 	}
