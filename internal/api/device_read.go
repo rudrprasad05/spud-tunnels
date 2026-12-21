@@ -699,7 +699,11 @@ func (s *Server) auditReq(r *http.Request, action, subject, outcome, detail stri
 	if p.OriginHub != "" {
 		hub = p.HubName + " (" + p.OriginHub + ")"
 	}
-	s.Audit.Write(r.Context(), "owner", hub, action, subject, outcome, detail)
+	actor := "owner"
+	if p.Actor != "" {
+		actor = p.Actor
+	}
+	s.Audit.Write(r.Context(), actor, hub, action, subject, outcome, detail)
 }
 
 var _ = context.Background

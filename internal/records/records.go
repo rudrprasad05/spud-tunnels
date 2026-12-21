@@ -27,6 +27,9 @@ const (
 	KindOwnerCredentials = "owner_credentials"
 	KindFleetSettings    = "fleet_settings"
 	KindAlertEmail       = "alert_email"
+	// KindClient is a paired phone: a client that calls agents with its own
+	// key but holds no fleet state and serves nothing.
+	KindClient = "client"
 )
 
 // sealedKinds are encrypted at rest.

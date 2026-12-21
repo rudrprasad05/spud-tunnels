@@ -1,9 +1,15 @@
 package tlsutil
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
+	"math/big"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/spud/spudshell/internal/identity"
 )
@@ -53,5 +59,25 @@ func TestSelfSignedReuse(t *testing.T) {
 	c2, _ := SelfSigned(dir, nil)
 	if string(c1.Certificate[0]) != string(c2.Certificate[0]) {
 		t.Fatal("expected reuse")
+	}
+}
+
+func TestClientKeyIDAcceptsOnlyP256(t *testing.T) {
+	mk := func(pub, priv any) *x509.Certificate {
+		tpl := &x509.Certificate{SerialNumber: big.NewInt(1), NotAfter: time.Now().Add(time.Hour)}
+		der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, pub, priv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, _ := x509.ParseCertificate(der)
+		return c
+	}
+	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if id, ok := ClientKeyID(mk(&k.PublicKey, k)); !ok || len(id) != 43 {
+		t.Fatalf("P-256 refused: %q %v", id, ok)
+	}
+	k384, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if _, ok := ClientKeyID(mk(&k384.PublicKey, k384)); ok {
+		t.Fatal("P-384 accepted")
 	}
 }

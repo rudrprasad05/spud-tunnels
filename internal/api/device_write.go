@@ -695,7 +695,8 @@ func (s *Server) devShutdown(w http.ResponseWriter, r *http.Request) { s.devPowe
 // devPower reboots or shuts down this device through the helper. Both are
 // gated by the "reboot" opt-in and need the device's name retyped. Shutdown is
 // refused on the device serving the dashboard (a direct browser request): it
-// cannot turn itself back on, and the fleet would lose its hub.
+// cannot turn itself back on, and the fleet would lose its hub. A phone may
+// shut down the device it talks to: it doesn't depend on that dashboard.
 func (s *Server) devPower(w http.ResponseWriter, r *http.Request, action string) {
 	ctx := r.Context()
 	verb := map[string]string{"reboot": "reboot", "shutdown": "shut down"}[action]
@@ -708,7 +709,7 @@ func (s *Server) devPower(w http.ResponseWriter, r *http.Request, action string)
 		writeError(w, 400, "unsupported action")
 		return
 	}
-	if action == "shutdown" && principalOf(r).OriginHub == "" {
+	if p := principalOf(r); action == "shutdown" && p.OriginHub == "" && p.Client == "" {
 		s.auditReq(r, "action.shutdown", s.Self.DisplayName, "refused", "this device serves the dashboard")
 		writeError(w, 409, "This device serves the dashboard and can't be shut down from it. Reboot it instead.")
 		return

@@ -8,6 +8,7 @@ import (
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -57,6 +58,18 @@ func PublicKeyOf(c *x509.Certificate) (string, bool) {
 		return "", false
 	}
 	return base64.RawURLEncoding.EncodeToString(pk), true
+}
+
+// ClientKeyID identifies a phone's client certificate: the base64url SHA-256
+// of its SubjectPublicKeyInfo. Phones keep a non-exportable ECDSA P-256 key in
+// their hardware keystore, so only that key type is accepted.
+func ClientKeyID(c *x509.Certificate) (string, bool) {
+	pk, ok := c.PublicKey.(*ecdsa.PublicKey)
+	if !ok || pk.Curve != elliptic.P256() {
+		return "", false
+	}
+	sum := sha256.Sum256(c.RawSubjectPublicKeyInfo)
+	return base64.RawURLEncoding.EncodeToString(sum[:]), true
 }
 
 // ClientConfig dials a peer. When pinned is non-empty the server must present

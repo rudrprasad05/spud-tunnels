@@ -210,6 +210,20 @@ export const setDeviceEndpoints = (id: string, endpoints: Endpoint[]) =>
   send<ManagedDevice>("PATCH", dev(id), { endpoints });
 export const removeDevice = (id: string) => send<{ removed: boolean }>("DELETE", dev(id));
 
+/** A paired phone: signs in with its own key, holds no fleet state. */
+export type PhoneClient = {
+  id: string;
+  name: string;
+  pairedAt: number;
+  expiresAt: number;
+  expired: boolean;
+  /** When the phone last called this device. */
+  lastSeenHere?: number;
+};
+export const listPhones = () => request<PhoneClient[]>("/api/v1/clients");
+export const removePhone = (id: string) =>
+  send<{ ok: boolean }>("DELETE", `/api/v1/clients/${encodeURIComponent(id)}`);
+
 export type Outage = { from: number; to: number };
 export type UptimeHistory = {
   range: string;

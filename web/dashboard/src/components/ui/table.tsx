@@ -10,13 +10,7 @@ export const TableHeader = ({ className, ...p }: React.ComponentProps<"thead">) 
 );
 export const TableBody = (p: React.ComponentProps<"tbody">) => <tbody {...p} />;
 export const TableRow = ({ className, ...p }: React.ComponentProps<"tr">) => (
-  <tr
-    className={cn(
-      "border-b last:border-0 data-[clickable=true]:cursor-pointer data-[clickable=true]:hover:bg-muted/50",
-      className,
-    )}
-    {...p}
-  />
+  <tr className={cn("border-b last:border-0", className)} {...p} />
 );
 export const TableHead = ({ className, ...p }: React.ComponentProps<"th">) => (
   <th className={cn("eyebrow h-10 px-3 text-left align-middle text-muted-foreground", className)} {...p} />

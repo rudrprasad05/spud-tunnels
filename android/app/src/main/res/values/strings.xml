@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Spudshell</string>
+    <string name="widget_name">Spudshell fleet</string>
+    <string name="widget_description">Device status, temperatures and alerts</string>
+    <string name="dot" translatable="false">●</string>
+    <string name="tile_1">Spudshell 1</string>
+    <string name="tile_2">Spudshell 2</string>
+    <string name="tile_3">Spudshell 3</string>
+</resources>

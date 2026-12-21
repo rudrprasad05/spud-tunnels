@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.5.0 (2026-12-22)
+
+### Added
+- Android app (`android/`, Kotlin and Jetpack Compose) for quick fleet management over Tailscale: device status, CPU, memory, disk, hottest temperature and problems at a glance, Wake-on-LAN, shutdown and reboot, firing alerts and recent warnings fetched on demand. Includes a home-screen widget, three Quick Settings tiles (wake or shut down a chosen device) and alert notifications polled about every 15 minutes. See `android/README.md`.
+- Phones pair as clients, not peers: the same pairing code plus the owner's password and TOTP code. The phone's ECDSA P-256 key lives in the Android Keystore and authenticates every request over mutual TLS. The phone receives no fleet state (no password hash, TOTP secret or alert settings). A phone stays signed in for 90 days and renews with the password and TOTP code; a password change signs it out. New routes: `/api/v1/clients/pair/begin`, `/pair/finish`, `/renew`, `/me`, and owner-only `GET /api/v1/clients` and `DELETE /api/v1/clients/{id}`.
+- Fleet settings has a Phones tab listing paired phones, with Remove. Phone changes spread to every agent immediately instead of at the next 30-second heartbeat, so a removed phone is refused fleet-wide within seconds.
+- Device summaries include `temperatureMaxCelsius`, the hottest sensor.
+
+### Changed
+- Table rows no longer open on click. Each row's ⋮ menu has View as its first item, so choosing Rename or Change icon can no longer open the device by accident.
+- A paired phone may shut down the device it is connected to. Browser sessions still can't shut down the device serving the dashboard.
+
 ## v0.4.6 (2026-12-19)
 
 ### Fixed

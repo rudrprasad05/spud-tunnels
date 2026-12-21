@@ -31,6 +31,8 @@ type Props = {
   className?: string;
   /** Write each series' name at the right edge, level with its last value. */
   endLabels?: boolean;
+  /** Shade the area under the first series. Off when series are peers. */
+  fill?: boolean;
 };
 
 const M = { top: 8, right: 8, bottom: 22, left: 40 };
@@ -47,6 +49,7 @@ export function LineChart({
   label,
   className,
   endLabels = false,
+  fill = true,
 }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(600);
@@ -221,7 +224,7 @@ export function LineChart({
             const d = seg.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
             return (
               <g key={`${si}-${k}`}>
-                {si === 0 && seg.length > 1 ? (
+                {fill && si === 0 && seg.length > 1 ? (
                   <path
                     d={`${d}L${x(seg[seg.length - 1].t).toFixed(1)},${y(geo.lo)}L${x(seg[0].t).toFixed(1)},${y(geo.lo)}Z`}
                     fill={`url(#${gradId})`}

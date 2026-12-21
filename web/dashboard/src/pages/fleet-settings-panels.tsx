@@ -4,6 +4,16 @@ import { Send } from "lucide-react";
 import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Input, Label } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -11,7 +21,7 @@ import { LoadingRows, Panel } from "@/components/kana/page";
 import { ToneBadge } from "@/components/kana/status";
 import { RelTime } from "@/components/kana/time";
 import * as api from "@/lib/api";
-import type { AlertEmailInfo, AlertEmailPatch } from "@/lib/api";
+import type { AlertEmailInfo, AlertEmailPatch, PhoneClient } from "@/lib/api";
 import { fromUnix, versionLabel } from "@/lib/format";
 import { devicePath } from "@/lib/nav";
 import { useDevices } from "@/lib/queries";
@@ -236,6 +246,83 @@ export function UpdatePolicyPanel() {
           </ul>
         </>
       )}
+    </Panel>
+  );
+}
+
+export function PhonesPanel() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["phones"], queryFn: api.listPhones });
+  const [remove, setRemove] = useState<PhoneClient | null>(null);
+  const confirmRemove = async () => {
+    if (!remove) return;
+    try {
+      await api.removePhone(remove.id);
+      toast.success(`${remove.name} removed`);
+      void qc.invalidateQueries({ queryKey: ["phones"] });
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setRemove(null);
+    }
+  };
+  return (
+    <Panel
+      title="Phones"
+      description="Phones paired with the Spudshell app. A phone stays signed in for 90 days, then asks for your password and code again. It holds no fleet secrets: removing it here signs it out on every device. Pair a phone with a code from Add device."
+    >
+      {q.isLoading ? (
+        <LoadingRows rows={2} />
+      ) : q.isError ? (
+        <p className="text-[13px] text-destructive">{q.error.message}</p>
+      ) : !q.data?.length ? (
+        <p className="text-[13px] text-muted-foreground">No phones paired.</p>
+      ) : (
+        <ul className="divide-y divide-border text-[13px]">
+          {q.data.map((p) => (
+            <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <span className="flex flex-col">
+                <span className="font-semibold">{p.name}</span>
+                <span className="text-muted-foreground">
+                  Paired <RelTime value={fromUnix(p.pairedAt)} />
+                  {p.lastSeenHere ? (
+                    <>
+                      {" "}
+                      · last used here <RelTime value={fromUnix(p.lastSeenHere)} />
+                    </>
+                  ) : null}
+                </span>
+              </span>
+              <span className="flex items-center gap-2">
+                {p.expired ? (
+                  <ToneBadge tone="warning">Sign-in expired</ToneBadge>
+                ) : (
+                  <span className="text-muted-foreground">
+                    Signed in until <RelTime value={fromUnix(p.expiresAt)} />
+                  </span>
+                )}
+                <Button variant="outline" size="sm" onClick={() => setRemove(p)}>
+                  Remove
+                </Button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <AlertDialog open={!!remove} onOpenChange={(o) => !o && setRemove(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove {remove?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The phone is signed out on every device. To use it again, pair it with a new code.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void confirmRemove()}>Remove</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Panel>
   );
 }

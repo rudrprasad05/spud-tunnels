@@ -96,6 +96,8 @@ type Principal struct {
 	HubName   string
 	Session   string
 	Epoch     uint64
+	// Client is the phone's client ID when a paired phone made the request.
+	Client string
 }
 
 type ctxKey int
@@ -138,6 +140,12 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/v1/wol/targets", s.owner(http.HandlerFunc(s.wolTargetCreate)))
 	mux.Handle("PUT /api/v1/wol/targets/{tid}", s.owner(http.HandlerFunc(s.wolTargetUpdate)))
 	mux.Handle("DELETE /api/v1/wol/targets/{tid}", s.owner(http.HandlerFunc(s.wolTargetDelete)))
+	mux.HandleFunc("POST /api/v1/clients/pair/begin", s.clientPairBegin)
+	mux.HandleFunc("POST /api/v1/clients/pair/finish", s.clientPairFinish)
+	mux.HandleFunc("POST /api/v1/clients/renew", s.clientRenew)
+	mux.HandleFunc("GET /api/v1/clients/me", s.clientMe)
+	mux.Handle("GET /api/v1/clients", s.owner(http.HandlerFunc(s.listClients)))
+	mux.Handle("DELETE /api/v1/clients/{cid}", s.owner(http.HandlerFunc(s.removeClient)))
 	mux.Handle("GET /api/v1/compare", s.owner(http.HandlerFunc(s.compare)))
 	mux.Handle("PATCH /api/v1/devices/{id}", s.owner(http.HandlerFunc(s.patchDevice)))
 	mux.Handle("DELETE /api/v1/devices/{id}", s.owner(http.HandlerFunc(s.removeDevice)))
@@ -256,6 +264,17 @@ func (s *Server) sessionFrom(r *http.Request) (auth.Session, bool) {
 // owner requires a valid session (and CSRF for state-changing requests).
 func (s *Server) owner(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c, denied, ok := s.clientFrom(r); ok || denied != nil {
+			if !ok {
+				writePhoneAuth(w, denied)
+				return
+			}
+			// A phone authenticates with its certificate, not an ambient
+			// cookie, so CSRF tokens don't apply.
+			p := Principal{Actor: "owner (phone " + c.Name + ")", Session: "client:" + c.ID, Epoch: c.Epoch, Client: c.ID}
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey, p)))
+			return
+		}
 		sess, ok := s.sessionFrom(r)
 		if !ok {
 			writeError(w, 401, "sign in required")

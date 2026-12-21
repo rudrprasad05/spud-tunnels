@@ -8,7 +8,7 @@ import { Input, Label } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DataTable } from "@/components/kana/data-table";
-import { AlertEmailPanel, UpdatePolicyPanel } from "@/pages/fleet-settings-panels";
+import { AlertEmailPanel, PhonesPanel, UpdatePolicyPanel } from "@/pages/fleet-settings-panels";
 import { LineChart } from "@/components/kana/line-chart";
 import { EmptyState, LoadingRows, Page, PageHeader, Panel, Segmented } from "@/components/kana/page";
 import { ToneBadge } from "@/components/kana/status";
@@ -359,11 +359,15 @@ export function FleetSettingsPage() {
       <Tabs value={tab} onValueChange={(v) => setParams({ tab: v }, { replace: true })}>
         <TabsList>
           <TabsTrigger value="security">Security</TabsTrigger>
+          <TabsTrigger value="phones">Phones</TabsTrigger>
           <TabsTrigger value="alerts">Alert delivery</TabsTrigger>
           <TabsTrigger value="updates">Update policy</TabsTrigger>
         </TabsList>
         <TabsContent value="security">
           <PasswordForm />
+        </TabsContent>
+        <TabsContent value="phones">
+          <PhonesPanel />
         </TabsContent>
         <TabsContent value="alerts">
           <AlertEmailPanel />
@@ -383,11 +387,17 @@ const COMPARE_METRICS = [
   { v: "temp", l: "Temperature", unit: " °C" },
 ];
 const RANGES: MetricRange[] = ["1h", "6h", "24h", "7d"];
+const GRID_POINTS = 240;
+
+function evenGrid(t0: number, t1: number, n: number): number[] {
+  if (t1 <= t0) return [t0];
+  return Array.from({ length: n }, (_, i) => t0 + ((t1 - t0) * i) / (n - 1));
+}
 
 /**
- * Put one device's samples on the shared time axis. Devices sample at different
- * moments, so between two of its own samples a device's value is drawn as a
- * straight line. A silence longer than 2.5x its usual interval (device off or
+ * Put one device's samples on the shared, evenly spaced time axis. A grid point
+ * with samples nearby takes their mean; one between two of the device's samples
+ * is drawn as a straight line between them. A silence longer than 2.5x its usual interval (device off or
  * unreachable) stays a gap, and nothing is invented before its first or after
  * its last sample.
  */
@@ -402,8 +412,23 @@ function alignSeries(points: readonly (readonly number[])[], times: number[]): (
     .map((p, i) => p[0] - pts[i][0])
     .sort((a, b) => a - b);
   const maxGap = (steps[Math.floor(steps.length / 2)] || 60) * 2.5;
+  // Each grid point shows the mean of the samples nearest to it, so a dense
+  // series is smoothed rather than sampled at arbitrary instants.
+  const half = times.length > 1 ? (times[1] - times[0]) / 2 : 0;
+  let b = 0;
+  const means = times.map((t) => {
+    while (b < pts.length && pts[b][0] < t - half) b++;
+    let sum = 0;
+    let n = 0;
+    for (let k = b; k < pts.length && pts[k][0] < t + half; k++) {
+      sum += pts[k][1];
+      n++;
+    }
+    return n ? sum / n : null;
+  });
   let j = 0;
-  return times.map((t) => {
+  return times.map((t, i) => {
+    if (means[i] != null) return means[i];
     while (j < pts.length - 1 && pts[j + 1][0] <= t) j++;
     const [ta, va] = pts[j];
     if (t === ta) return va;
@@ -428,9 +453,10 @@ export function FleetComparePage() {
     refetchInterval: 30_000,
   });
   const m = COMPARE_METRICS.find((x) => x.v === metric)!;
-  const times = [...new Set((q.data?.series ?? []).flatMap((s) => s.points.map((p) => p[0])))].sort(
-    (a, b) => a - b,
-  );
+  // One evenly spaced time axis for every device. Merging each device's own
+  // sample times instead gives a jagged axis on which every line breaks apart.
+  const stamps = (q.data?.series ?? []).flatMap((s) => s.points.map((p) => p[0]));
+  const times = stamps.length ? evenGrid(Math.min(...stamps), Math.max(...stamps), GRID_POINTS) : [];
   return (
     <Page wide>
       <PageHeader
@@ -485,7 +511,10 @@ export function FleetComparePage() {
                 label={m.l}
                 times={times.map((t) => t * 1000)}
                 unit={m.unit}
-                height={240}
+                height={280}
+                domain={m.unit === "%" ? [0, 100] : undefined}
+                gapMs={Infinity}
+                fill={false}
                 endLabels
                 series={q.data.series
                   .filter((s) => s.state === "ok")

@@ -9,8 +9,23 @@ import {
   type ColumnDef,
   type SortingState,
 } from "@tanstack/react-table";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, RefreshCw, Search, X } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronLeft,
+  ChevronRight,
+  MoreHorizontal,
+  RefreshCw,
+  Search,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -23,6 +38,11 @@ export type TableFilter<T> = {
   options: { value: string; label: string }[];
   match: (row: T, value: string) => boolean;
 };
+export type RowAction = {
+  label: string;
+  onSelect: () => void;
+  destructive?: boolean;
+};
 export const PAGE_SIZES = [10, 20, 50, 100] as const;
 
 type Props<T> = {
@@ -33,7 +53,12 @@ type Props<T> = {
   searchText?: (row: T) => string;
   searchPlaceholder?: string;
   filters?: TableFilter<T>[];
-  onRowClick?: (row: T) => void;
+  /** Adds "View" as the first item of the row's actions menu. Rows never open on click. */
+  onView?: (row: T) => void;
+  /** Further items for the row's actions menu, after "View". */
+  rowActions?: (row: T) => RowAction[];
+  /** Name of a row, for the menu button's accessible label. */
+  rowLabel?: (row: T) => string;
   /** Mobile (<768px) rendering of one row as a card. */
   renderCard: (row: T) => React.ReactNode;
   onRefresh?: () => void;
@@ -49,7 +74,9 @@ export function DataTable<T>({
   searchText,
   searchPlaceholder = "Search…",
   filters = [],
-  onRowClick,
+  onView,
+  rowActions,
+  rowLabel,
   renderCard,
   onRefresh,
   refreshing,
@@ -104,6 +131,36 @@ export function DataTable<T>({
     getPaginationRowModel: getPaginationRowModel(),
     autoResetPageIndex: false,
   });
+
+  const actionsOf = (row: T) => [
+    ...(onView ? [{ label: "View", onSelect: () => onView(row) }] : []),
+    ...(rowActions?.(row) ?? []),
+  ];
+  const hasMenu = !!onView || !!rowActions;
+  const menu = (row: T) => {
+    const items = actionsOf(row);
+    if (items.length === 0) return null;
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" aria-label={`${rowLabel?.(row) ?? "Row"} actions`}>
+            <MoreHorizontal />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {items.map((a) => (
+            <DropdownMenuItem
+              key={a.label}
+              data-variant={a.destructive ? "destructive" : undefined}
+              onSelect={a.onSelect}
+            >
+              {a.label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  };
 
   const total = filtered.length;
   const pages = Math.max(1, Math.ceil(total / size));
@@ -214,27 +271,17 @@ export function DataTable<T>({
                         </TableHead>
                       );
                     })}
+                    {hasMenu ? <TableHead className="w-12" aria-label="Actions" /> : null}
                   </tr>
                 ))}
               </TableHeader>
               <TableBody>
                 {rows.map((row) => (
-                  <TableRow
-                    key={row.id}
-                    data-clickable={!!onRowClick}
-                    tabIndex={onRowClick ? 0 : undefined}
-                    onClick={onRowClick ? () => onRowClick(row.original) : undefined}
-                    onKeyDown={
-                      onRowClick
-                        ? (e) => {
-                            if (e.key === "Enter" && e.target === e.currentTarget) onRowClick(row.original);
-                          }
-                        : undefined
-                    }
-                  >
+                  <TableRow key={row.id}>
                     {row.getVisibleCells().map((c) => (
                       <TableCell key={c.id}>{flexRender(c.column.columnDef.cell, c.getContext())}</TableCell>
                     ))}
+                    {hasMenu ? <TableCell className="w-12 text-right">{menu(row.original)}</TableCell> : null}
                   </TableRow>
                 ))}
               </TableBody>
@@ -243,17 +290,10 @@ export function DataTable<T>({
           <ul className="flex flex-col gap-3 md:hidden" aria-label={label}>
             {rows.map((row) => (
               <li key={row.id}>
-                {onRowClick ? (
-                  <button
-                    type="button"
-                    className="block w-full rounded-lg border bg-card p-4 text-left"
-                    onClick={() => onRowClick(row.original)}
-                  >
-                    {renderCard(row.original)}
-                  </button>
-                ) : (
-                  <div className="rounded-lg border bg-card p-4">{renderCard(row.original)}</div>
-                )}
+                <div className="flex items-start gap-2 rounded-lg border bg-card p-4">
+                  <div className="min-w-0 flex-1">{renderCard(row.original)}</div>
+                  {hasMenu ? <div className="-my-1.5 -mr-2 shrink-0">{menu(row.original)}</div> : null}
+                </div>
               </li>
             ))}
           </ul>

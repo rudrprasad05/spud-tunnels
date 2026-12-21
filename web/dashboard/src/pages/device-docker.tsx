@@ -97,7 +97,8 @@ export function DeviceDockerPage() {
                     match: (c, v) => c.state === v,
                   },
                 ]}
-                onRowClick={setSel}
+                rowLabel={(c) => c.name}
+                onView={setSel}
                 onRefresh={() => void q.refetch()}
                 refreshing={q.isFetching}
                 renderCard={(c) => (

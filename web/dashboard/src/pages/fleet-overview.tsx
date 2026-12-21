@@ -3,25 +3,10 @@ import { useNavigate } from "react-router";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import {
-  AlertTriangle,
-  BellRing,
-  CheckCircle2,
-  MoreHorizontal,
-  Plus,
-  Power,
-  RefreshCw,
-  Server,
-} from "lucide-react";
+import { AlertTriangle, BellRing, CheckCircle2, Plus, Power, RefreshCw, Server } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { DataTable, type TableFilter } from "@/components/kana/data-table";
 import { DEVICE_ICONS, DeviceAvatar, iconFromFile } from "@/components/kana/device-avatar";
 import { ErrorBanner, LoadingRows, Page, PageHeader, Panel, StatCard } from "@/components/kana/page";
@@ -83,7 +68,7 @@ function AddDevice({ open, onOpenChange }: { open: boolean; onOpenChange: (o: bo
       <DialogContent>
         <DialogTitle>Add a device</DialogTitle>
         <DialogDescription>
-          Pair another computer with this one. The code works once and expires in 15 minutes.
+          Pair another computer or a phone with this one. The code works once and expires in 15 minutes.
         </DialogDescription>
         {code ? (
           <div className="flex flex-col gap-3 text-[13px]">
@@ -94,6 +79,13 @@ function AddDevice({ open, onOpenChange }: { open: boolean; onOpenChange: (o: bo
                 spudshell join {code.joinAddresses[0] ?? "&lt;this-address&gt;:7443"}
               </code>
               , then type the code when asked.
+            </p>
+            <p>
+              On a phone, open the Spudshell app and enter{" "}
+              <code className="figures rounded bg-muted px-1">
+                {code.joinAddresses[0] ?? "&lt;this-address&gt;:7443"}
+              </code>{" "}
+              and this code, then your password and authenticator code.
             </p>
             <p className="text-muted-foreground">
               Expires <RelTime value={fromUnix(code.expiresAt)} />. This device's key fingerprint — compare it
@@ -386,32 +378,6 @@ export function FleetOverviewPage() {
           <span className="figures text-xs">{versionLabel(row.original.agentVersion) ?? "—"}</span>
         ),
       },
-      {
-        id: "menu",
-        header: "",
-        cell: ({ row }) =>
-          row.original.isHub ? null : (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`${row.original.name} actions`}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <MoreHorizontal />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent>
-                <DropdownMenuItem onSelect={() => setRename(row.original)}>Rename</DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setIconFor(row.original)}>Change icon</DropdownMenuItem>
-                <DropdownMenuItem data-variant="destructive" onSelect={() => setRemove(row.original)}>
-                  Remove from fleet
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ),
-      },
     ],
     [],
   );
@@ -550,7 +516,17 @@ export function FleetOverviewPage() {
             searchText={(d) => `${d.name} ${d.hostname ?? ""} ${d.os ?? ""}`}
             searchPlaceholder="Search devices…"
             filters={filters}
-            onRowClick={open}
+            rowLabel={(d) => d.name}
+            onView={open}
+            rowActions={(d) =>
+              d.isHub
+                ? []
+                : [
+                    { label: "Rename", onSelect: () => setRename(d) },
+                    { label: "Change icon", onSelect: () => setIconFor(d) },
+                    { label: "Remove from fleet", onSelect: () => setRemove(d), destructive: true },
+                  ]
+            }
             onRefresh={() => void q.refetch()}
             refreshing={q.isFetching}
             empty={{ title: "No devices yet", description: "Use Add device to pair another computer." }}

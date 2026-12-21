@@ -28,20 +28,22 @@ type Counts struct {
 // GET /devices/{id}. Fleet visibility (MGT-001) is always present; metric
 // values only when the metrics source is on.
 type Summary struct {
-	ID               string            `json:"id"`
-	Name             string            `json:"name"`
-	Hostname         string            `json:"hostname,omitempty"`
-	OS               string            `json:"os,omitempty"`
-	OSVersion        string            `json:"osVersion,omitempty"`
-	Architecture     string            `json:"architecture,omitempty"`
-	Kernel           string            `json:"kernel,omitempty"`
-	AgentVersion     string            `json:"agentVersion"`
-	PeerAPIMax       int               `json:"peerApiMax"`
-	UptimeSecs       *uint64           `json:"uptimeSeconds"`
-	BootTime         *int64            `json:"bootTime,omitempty"`
-	CPU              *float64          `json:"cpuUsagePercent"`
-	Memory           *float64          `json:"memoryUsagePercent"`
-	Storage          *float64          `json:"storageUsagePercent"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Hostname     string   `json:"hostname,omitempty"`
+	OS           string   `json:"os,omitempty"`
+	OSVersion    string   `json:"osVersion,omitempty"`
+	Architecture string   `json:"architecture,omitempty"`
+	Kernel       string   `json:"kernel,omitempty"`
+	AgentVersion string   `json:"agentVersion"`
+	PeerAPIMax   int      `json:"peerApiMax"`
+	UptimeSecs   *uint64  `json:"uptimeSeconds"`
+	BootTime     *int64   `json:"bootTime,omitempty"`
+	CPU          *float64 `json:"cpuUsagePercent"`
+	Memory       *float64 `json:"memoryUsagePercent"`
+	Storage      *float64 `json:"storageUsagePercent"`
+	// TempMax is the hottest temperature sensor, when the device has any.
+	TempMax          *float64          `json:"temperatureMaxCelsius,omitempty"`
 	Optins           map[string]bool   `json:"optins"`
 	Collectors       map[string]string `json:"collectors"` // collector name -> state
 	Counts           Counts            `json:"counts"`
@@ -83,6 +85,11 @@ func (s *Server) buildSummary(ctx context.Context) Summary {
 		if ts, ok := collectors.LatestSnapshot(ctx, s.DB, "telemetry", &t); ok && s.now().Sub(time.Unix(ts, 0)) < 5*time.Minute {
 			sum.CPU, sum.Memory = t.CPU.UsagePercent, &t.Memory.UsagePercent
 			sum.Storage = rootStorage(t)
+			for _, x := range t.Temperatures {
+				if v := x.ValueCelsius; sum.TempMax == nil || v > *sum.TempMax {
+					sum.TempMax = &v
+				}
+			}
 		}
 	}
 	if cfg.On("services") {
