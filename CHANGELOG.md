@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.5.1 (2026-12-22)
+
+### Added
+- **Update all devices** button in Fleet settings → Update policy. Every online device checks for the latest release and installs it now, without waiting out its delay. Each device still runs its own update: the helper verifies the release, health-checks the restarted agent and rolls back on failure. The panel shows each device's outcome (installed, rolled back, failed, up to date or skipped). Nothing is forced: a version that already rolled back on a device is skipped there. The device serving the dashboard updates last.
+
 ## v0.5.0 (2026-12-22)
 
 ### Added
